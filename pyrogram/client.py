@@ -50,8 +50,10 @@ from pyrogram.errors import (
     ChannelPrivate,
     FloodPremiumWait,
     FloodWait,
+    InternalServerError,
     PersistentTimestampInvalid,
     PersistentTimestampOutdated,
+    ServiceUnavailable,
     SessionPasswordNeeded,
     Unauthorized,
     VolumeLocNotFound,
@@ -1683,6 +1685,8 @@ class Client(Methods):
 
                         try:
                             slept = 0.0
+                            busy = 0
+                            retries = 1
 
                             while True:
                                 if _paced:
@@ -1695,6 +1699,7 @@ class Client(Methods):
                                             offset=offset,
                                             limit=chunk_size,
                                         ),
+                                        retries=retries,
                                         timeout=Session.MEDIA_WAIT_TIMEOUT,
                                         sleep_threshold=0,
                                     )
@@ -1712,6 +1717,25 @@ class Client(Methods):
                                         self.name, amount,
                                     )
                                     await asyncio.sleep(amount)
+                                except (InternalServerError, ServiceUnavailable) as e:
+                                    amount = min(2 ** busy, 30)
+
+                                    if slept + amount > 30 * Session.MAX_RETRIES:
+                                        raise
+
+                                    busy += 1
+                                    slept += amount
+                                    _getfile_rate.on_flood()
+                                    log.warning(
+                                        '[%s] Retrying "upload.GetFile" in %s seconds due to: %s',
+                                        self.name, amount, e,
+                                    )
+                                    await asyncio.sleep(amount)
+                                except (OSError, TimeoutError):
+                                    if retries > 1:
+                                        raise
+
+                                    retries = Session.MAX_RETRIES
                         except BaseException:
                             buffer_slots.release()
                             raise

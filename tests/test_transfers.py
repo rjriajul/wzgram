@@ -30,7 +30,7 @@ import pytest
 import pyrogram
 from pyrogram import raw, enums, types, Client, utils
 from pyrogram.crypto import aes
-from pyrogram.errors import CDNFileHashMismatch
+from pyrogram.errors import CDNFileHashMismatch, ServiceUnavailable
 from pyrogram.file_id import FileType, FileId
 from tests.e2e import FakeDC, document, make_client as make_e2e_client
 
@@ -140,6 +140,66 @@ async def test_a_download_ends_when_its_workers_do(tmp_path):
     )
 
     assert path is not None
+
+
+class BusySession(FakeSession):
+    def __init__(self, chunks, failures):
+        super().__init__(chunks)
+        self.failures = failures
+
+    async def invoke(self, query, **kwargs):
+        if query.offset and self.failures:
+            self.failures -= 1
+            raise ServiceUnavailable(rpc_name="upload.GetFile", is_signed=True)
+
+        return await super().invoke(query, **kwargs)
+
+
+async def test_a_download_outlasts_a_busy_datacentre(tmp_path, monkeypatch):
+    real_sleep = asyncio.sleep
+    waits = []
+
+    async def sleep(delay, *args):
+        waits.append(delay)
+        await real_sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+
+    chunks = [b"a" * CHUNK, b"b" * CHUNK, b"c" * 4096]
+    client = FakeClient(chunks)
+    client.name = "test"
+    client.session = BusySession(chunks, 12)
+
+    path = await client.handle_download(
+        (file_id(), str(tmp_path), "out.bin", False, 2 * CHUNK + 4096, None, ())
+    )
+
+    with open(path, "rb") as f:
+        assert f.read() == b"".join(chunks)
+
+    assert client.session.failures == 0
+    assert 30 in waits
+
+
+async def test_a_download_gives_up_on_a_datacentre_that_stays_busy(tmp_path, monkeypatch):
+    real_sleep = asyncio.sleep
+
+    async def sleep(delay, *args):
+        await real_sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+
+    chunks = [b"a" * CHUNK, b"b" * CHUNK]
+    client = FakeClient(chunks)
+    client.name = "test"
+    client.session = BusySession(chunks, 1000)
+
+    with pytest.raises(ServiceUnavailable):
+        await client.handle_download(
+            (file_id(), str(tmp_path), "out.bin", False, 2 * CHUNK, None, ())
+        )
+
+
 FILE_ID = FileId(
     file_type=FileType.DOCUMENT, dc_id=2, media_id=1, access_hash=1
 ).encode()
