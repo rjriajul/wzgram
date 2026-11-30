@@ -20,6 +20,7 @@ from typing import Union, Optional
 
 import pyrogram
 from pyrogram import raw
+from pyrogram.errors import MessageIdInvalid
 
 
 class UnpinChatMessage:
@@ -65,9 +66,24 @@ class UnpinChatMessage:
 
                 await app.unpin_chat_message(chat_id, message_id)
         """
+        peer = await self.resolve_peer(chat_id)
+
+        if not message_id and not business_connection_id:
+            if isinstance(peer, raw.types.InputPeerChannel):
+                full = (await self.invoke(raw.functions.channels.GetFullChannel(channel=peer))).full_chat
+            elif isinstance(peer, raw.types.InputPeerChat):
+                full = (await self.invoke(raw.functions.messages.GetFullChat(chat_id=peer.chat_id))).full_chat
+            else:
+                full = (await self.invoke(raw.functions.users.GetFullUser(id=peer))).full_user
+
+            message_id = full.pinned_msg_id
+
+            if not message_id:
+                raise MessageIdInvalid
+
         await self.invoke(
             raw.functions.messages.UpdatePinnedMessage(
-                peer=await self.resolve_peer(chat_id),
+                peer=peer,
                 id=message_id,
                 silent=disable_notification if disable_notification is not None else None,
                 unpin=True,

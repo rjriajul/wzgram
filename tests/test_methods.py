@@ -2076,3 +2076,39 @@ async def test_widget_data_methods_hit_the_right_rpcs():
 async def test_edit_message_widget_data_needs_a_message():
     with pytest.raises(ValueError):
         await pyrogram.Client.edit_message_widget_data(FakeClient(), chat_id=5)
+
+class _UnpinClient:
+    unpin_chat_message = pyrogram.Client.unpin_chat_message
+
+    def __init__(self, pinned):
+        self.pinned = pinned
+        self.sent = []
+
+    async def resolve_peer(self, chat_id):
+        return raw.types.InputPeerChannel(channel_id=1, access_hash=2)
+
+    async def invoke(self, query, **kwargs):
+        self.sent.append(query)
+        return SimpleNamespace(full_chat=SimpleNamespace(pinned_msg_id=self.pinned))
+
+
+async def test_unpin_without_an_id_unpins_the_pinned_message():
+    client = _UnpinClient(77)
+
+    await client.unpin_chat_message(1)
+
+    assert client.sent[-1].id == 77
+
+
+async def test_unpin_without_an_id_and_nothing_pinned_is_an_error():
+    with pytest.raises(pyrogram.errors.MessageIdInvalid):
+        await _UnpinClient(None).unpin_chat_message(1)
+
+
+async def test_unpin_with_an_id_asks_nothing_first():
+    client = _UnpinClient(77)
+
+    await client.unpin_chat_message(1, 5)
+
+    assert [type(q) for q in client.sent] == [raw.functions.messages.UpdatePinnedMessage]
+    assert client.sent[0].id == 5
