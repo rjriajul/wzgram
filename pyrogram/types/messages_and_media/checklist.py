@@ -81,7 +81,7 @@ class Checklist(Object):
         users: Dict[int, "raw.base.User"],
         chats: Dict[int, "raw.base.Chat"],
     ) -> "Checklist":
-        completions = {i.id: i for i in getattr(checklist, "completions", None) or []}
+        completions = {i.id: i for i in getattr(checklist, "completions", [])}
 
         checklist_tasks = []
 

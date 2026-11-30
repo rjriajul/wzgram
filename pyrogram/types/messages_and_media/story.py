@@ -349,7 +349,7 @@ class Story(Object, Update):
             forwards=getattr(story.views, "forwards_count", None)
             reactions=[
                 types.Reaction._parse_count(client, reaction)
-                for reaction in getattr(story.views, "reactions", None) or []
+                for reaction in getattr(story.views, "reactions", [])
             ] or None
             reactions_count = getattr(story.views, "reactions_count", None)
 
@@ -441,7 +441,7 @@ class Story(Object, Update):
             media_areas=types.List(
                 [
                     await types.MediaArea._parse(client, area, chats)
-                    for area in getattr(story, "media_areas", None) or []
+                    for area in getattr(story, "media_areas", [])
                 ]
             ) or None,
             raw=story,

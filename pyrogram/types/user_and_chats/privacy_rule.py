@@ -53,7 +53,7 @@ class PrivacyRule(Object):
     def _parse(client, rule: "raw.base.PrivacyRule", users: dict, chats: dict) -> "PrivacyRule":
         return PrivacyRule(
             type=enums.PrivacyRuleType(type(rule)),
-            users=types.List(types.User._parse(client, users.get(i)) for i in getattr(rule, "users", None) or []) or None,
-            chats=types.List(types.Chat._parse_chat(client, chats.get(i)) for i in getattr(rule, "chats", None) or []) or None
+            users=types.List(types.User._parse(client, users.get(i)) for i in getattr(rule, "users", [])) or None,
+            chats=types.List(types.Chat._parse_chat(client, chats.get(i)) for i in getattr(rule, "chats", [])) or None
         )
 
