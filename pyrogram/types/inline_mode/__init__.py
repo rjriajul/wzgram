@@ -30,6 +30,7 @@ from .inline_query_result_cached_video import InlineQueryResultCachedVideo
 from .inline_query_result_cached_voice import InlineQueryResultCachedVoice
 from .inline_query_result_contact import InlineQueryResultContact
 from .inline_query_result_document import InlineQueryResultDocument
+from .inline_query_result_game import InlineQueryResultGame
 from .inline_query_result_location import InlineQueryResultLocation
 from .inline_query_result_photo import InlineQueryResultPhoto
 from .inline_query_result_venue import InlineQueryResultVenue
@@ -43,6 +44,6 @@ __all__ = [
     "InlineQueryResultContact", "InlineQueryResultDocument", "InlineQueryResultVoice", "InlineQueryResultLocation",
     "InlineQueryResultVenue", "InlineQueryResultCachedPhoto", "InlineQueryResultCachedAnimation",
     "InlineQueryResultCachedSticker", "InlineQueryResultCachedDocument", "InlineQueryResultCachedVideo",
-    "InlineQueryResultCachedVoice", "InlineQueryResultCachedAudio"
+    "InlineQueryResultCachedVoice", "InlineQueryResultCachedAudio", "InlineQueryResultGame"
 ]
 

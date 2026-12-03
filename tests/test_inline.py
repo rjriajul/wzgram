@@ -221,3 +221,27 @@ async def test_a_copy_text_button_is_left_alone():
     button = types.InlineKeyboardButton("copy", copy_text=types.CopyTextButton("kept"))
 
     assert button.copy_text.text == "kept"
+
+
+async def test_a_game_result_is_sent_as_a_game():
+    written = await types.InlineQueryResultGame(game_short_name="snake").write(None)
+
+    assert isinstance(written, raw.types.InputBotInlineResultGame)
+    assert written.short_name == "snake"
+    assert isinstance(written.send_message, raw.types.InputBotInlineMessageGame)
+
+
+async def test_an_animation_result_can_be_an_mp4(monkeypatch):
+    async def parse(*args):
+        return {"message": "", "entities": None}
+
+    monkeypatch.setattr(utils, "parse_text_entities", parse)
+
+    gif = await types.InlineQueryResultAnimation(animation_url="https://example.org/a.gif").write(None)
+    mp4 = await types.InlineQueryResultAnimation(
+        animation_url="https://example.org/a.mp4", animation_mime_type="video/mp4"
+    ).write(None)
+
+    assert gif.content.mime_type == "image/gif"
+    assert mp4.content.mime_type == "video/mp4"
+    assert mp4.type == "gif"

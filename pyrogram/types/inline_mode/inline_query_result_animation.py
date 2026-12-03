@@ -77,6 +77,11 @@ class InlineQueryResultAnimation(InlineQueryResult):
 
         description (``str``, *optional*):
             Short description of the result.
+
+        animation_mime_type (``str``, *optional*):
+            MIME type of the file at *animation_url*, either "image/gif" or "video/mp4".
+            Pass "video/mp4" for a video animation (H.264/MPEG-4 AVC video without sound).
+            Defaults to "image/gif".
     """
 
     def __init__(
@@ -94,7 +99,8 @@ class InlineQueryResultAnimation(InlineQueryResult):
         parse_mode: Optional["enums.ParseMode"] = None,
         caption_entities: Optional[List["types.MessageEntity"]] = None,
         reply_markup: Optional["types.InlineKeyboardMarkup"] = None,
-        input_message_content: Optional["types.InputMessageContent"] = None
+        input_message_content: Optional["types.InputMessageContent"] = None,
+        animation_mime_type: str = "image/gif"
     ):
         super().__init__("gif", id, input_message_content, reply_markup)
 
@@ -111,12 +117,13 @@ class InlineQueryResultAnimation(InlineQueryResult):
         self.caption_entities = caption_entities
         self.reply_markup = reply_markup
         self.input_message_content = input_message_content
+        self.animation_mime_type = animation_mime_type
 
     async def write(self, client: "pyrogram.Client"):
         animation = raw.types.InputWebDocument(
             url=self.animation_url,
             size=0,
-            mime_type="image/gif",
+            mime_type=self.animation_mime_type,
             attributes=[
                 raw.types.DocumentAttributeVideo(
                     w=self.animation_width,

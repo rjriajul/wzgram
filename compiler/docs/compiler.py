@@ -1115,6 +1115,7 @@ def pyrogram_api():
             InlineQueryResultAudio
             InlineQueryResultContact
             InlineQueryResultDocument
+            InlineQueryResultGame
             InlineQueryResultAnimation
             InlineQueryResultLocation
             InlineQueryResultPhoto
