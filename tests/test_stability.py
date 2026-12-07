@@ -2511,3 +2511,17 @@ async def test_an_unbounded_start_says_something_before_the_second_minute(monkey
         f"that cannot reach Telegram looks hung with no output at all "
         f"({_NeverConnects.attempts} attempts made silently)"
     )
+
+
+class _CancelledStartClient(_StartClient):
+    async def get_me(self):
+        raise asyncio.CancelledError
+
+
+async def test_a_cancelled_start_still_disconnects():
+    client = _CancelledStartClient()
+
+    with pytest.raises(asyncio.CancelledError):
+        await client.start()
+
+    assert client.disconnected
