@@ -289,6 +289,16 @@ async def test_a_single_named_paid_media_download_keeps_the_name(client):
     assert [os.path.basename(path) for path in result] == ["shot.jpg"]
 
 
+async def test_media_without_a_name_size_or_mime_type_still_downloads(client):
+    media = fake_media(None)
+    media.file_size = None
+    media.mime_type = None
+
+    result = await client.download_media(types.PaidMediaInfo(stars_amount=5, media=[media]))
+
+    assert [os.path.splitext(path)[1] for path in result] == [".zip"]
+
+
 async def test_paid_media_that_was_not_bought_is_not_downloadable(client):
     preview = types.PaidMediaPreview(width=1, height=1, duration=None, thumbnail=None)
     message = blank(types.Message)

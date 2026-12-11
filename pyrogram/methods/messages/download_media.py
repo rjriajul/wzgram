@@ -285,8 +285,8 @@ class DownloadMedia:
 
         file_type = file_id_obj.file_type
         media_file_name = getattr(media, "file_name", "")
-        file_size = getattr(media, "file_size", 0)
-        mime_type = getattr(media, "mime_type", "")
+        file_size = getattr(media, "file_size", None) or 0
+        mime_type = getattr(media, "mime_type", None) or ""
         date = getattr(media, "date", None)
 
         directory, file_name = os.path.split(file_name)
