@@ -1,7 +1,9 @@
 import ast
 import asyncio
+import itertools
 import sys
 import time
+import types
 from pathlib import Path
 
 import pytest
@@ -13,6 +15,7 @@ from pyrogram.connection import Connection
 from pyrogram.connection.transport import TCPAbridged
 from pyrogram.errors import AuthKeyUnregistered, ServiceUnavailable
 from pyrogram.session.internals import msg_id as msg_id_mod, MsgId
+from pyrogram.raw.core import FutureSalt, FutureSalts
 from pyrogram.session.session import Session, _serialize_file_part
 
 
@@ -807,3 +810,276 @@ async def test_a_5xx_waits_longer_each_time():
     assert slept == [1, 2, 4, 8, 16], (
         f"slept {slept}; a DC that keeps answering 5xx needs room to recover"
     )
+
+
+# The server's clock is deliberately nowhere near the local one: the pool has to
+#  follow the `now` of the FutureSalts answer, not the host clock or MTProto offset.
+SERVER_NOW = 1_700_000_000
+STALE_SALT = 111
+CURRENT_SALT = 222
+NEXT_SALT = 333
+NEW_SALT = 999
+
+
+@pytest.fixture
+def mono(monkeypatch):
+    state = {"t": 50_000.0}
+
+    monkeypatch.setattr(
+        session_mod, "time",
+        types.SimpleNamespace(monotonic=lambda: state["t"], time=time.time),
+    )
+
+    return state
+
+
+class SaltConn:
+    def __init__(self):
+        self.protocol = type("P", (), {"crypto_executor": None})()
+        self.closed = False
+        # (constructor ID, msg_id) -> body the server answers with, or None
+        self.answer = lambda constructor, msg_id: None
+
+    async def send(self, payload):
+        pass
+
+    async def close(self):
+        self.closed = True
+
+
+def salt_session(monkeypatch, clock):
+    """A session whose every outgoing message is recorded as (constructor ID, salt)"""
+    s = Session(MsgIdTimeOffsetDummyClient(), 2, b"\x00" * 256, False, crypto_executor=None)
+    s.connection = SaltConn()
+    sent = []
+    server_ids = itertools.count()
+
+    def pack(msg_id, seq_no, body, salt, *rest):
+        constructor = int.from_bytes(bytes(body[:4]), "little")
+        sent.append((constructor, salt))
+
+        reply = s.connection.answer(constructor, msg_id)
+
+        if reply is not None:
+            asyncio.ensure_future(
+                feed(s, reply, server_msg_id(clock["real"]) + 4 * next(server_ids))
+            )
+
+        return b"p"
+
+    monkeypatch.setattr(session_mod.warpcrypto, "pack_message", pack)
+
+    return s, sent
+
+
+def future_salts(req_msg_id, current_left):
+    """The salt in use with `current_left` seconds to go, and the one after it"""
+    return FutureSalts(
+        req_msg_id=req_msg_id,
+        now=SERVER_NOW,
+        salts=[
+            FutureSalt(SERVER_NOW + current_left, SERVER_NOW + current_left + 1800, NEXT_SALT),
+            FutureSalt(SERVER_NOW - 1800, SERVER_NOW + current_left, CURRENT_SALT),
+        ],
+    )
+
+
+def answers_future_salts(current_left):
+    def answer(constructor, msg_id):
+        if constructor == raw.functions.GetFutureSalts.ID:
+            return future_salts(msg_id, current_left)
+
+    return answer
+
+
+def salts_of(sent, constructor):
+    return [salt for c, salt in sent if c == constructor]
+
+
+async def run_ping_worker(s, monkeypatch, until):
+    monkeypatch.setattr(Session, "PING_INTERVAL", 0.005)
+
+    s.ping_task = asyncio.ensure_future(s.ping_worker())
+
+    try:
+        assert await _wait_until(until, timeout=5)
+    finally:
+        await asyncio.wait_for(s.stop(), timeout=5)
+
+    assert s.ping_task.done()
+
+
+async def test_the_salt_moves_on_before_the_server_rejects_it(monkeypatch, clock, mono):
+    s, sent = salt_session(monkeypatch, clock)
+    s.salt = STALE_SALT
+    s.connection.answer = answers_future_salts(current_left=30)
+
+    await run_ping_worker(s, monkeypatch, lambda: s.salt == CURRENT_SALT)
+
+    s.connection = SaltConn()
+    ping = raw.functions.Ping.ID
+
+    await s.send(raw.functions.Ping(ping_id=0), wait_response=False)
+
+    # Neither the host clock nor the MTProto time offset is what the pool runs on.
+    clock["skew"] = 7200.0
+    msg_id_mod._MsgIdGenerator.time_offset = -7200.0
+    mono["t"] += 29
+
+    await s.send(raw.functions.Ping(ping_id=0), wait_response=False)
+
+    mono["t"] += 2
+
+    await s.send(raw.functions.Ping(ping_id=0), wait_response=False)
+
+    assert salts_of(sent, ping) == [CURRENT_SALT, CURRENT_SALT, NEXT_SALT], (
+        "the session must switch to the next salt when it becomes due, "
+        "not wait for a BadServerSalt"
+    )
+
+
+async def test_future_salts_are_not_asked_for_on_every_ping(monkeypatch, clock, mono):
+    s, sent = salt_session(monkeypatch, clock)
+    s.connection.answer = answers_future_salts(current_left=3600)
+    ping = raw.functions.PingDelayDisconnect.ID
+
+    await run_ping_worker(s, monkeypatch, lambda: len(salts_of(sent, ping)) >= 10)
+
+    assert len(salts_of(sent, raw.functions.GetFutureSalts.ID)) == 1
+
+    # Even well past the interval, a pool with an hour left is not asked for again.
+    mono["t"] += Session.FUTURE_SALTS_INTERVAL * 10
+    await s._update_future_salts()
+
+    assert len(salts_of(sent, raw.functions.GetFutureSalts.ID)) == 1
+
+
+def recorded_future_salts_requests(s, mono, current_left):
+    requests = []
+
+    async def send(data, wait_response=True, timeout=Session.WAIT_TIMEOUT):
+        requests.append(data)
+        # one second of round trip, which the pool must not count against the salts
+        mono["t"] += 1
+        return future_salts(0, current_left)
+
+    s.send = send
+
+    return requests
+
+
+async def test_future_salts_are_not_asked_for_twice_within_the_minute(clock, mono):
+    s = make_session()
+    requests = recorded_future_salts_requests(s, mono, current_left=30)
+
+    await s._update_future_salts()
+    await s._update_future_salts()
+
+    assert len(requests) == 1
+    assert isinstance(requests[0], raw.functions.GetFutureSalts)
+
+
+async def test_future_salts_are_asked_for_before_the_current_salt_expires(clock, mono):
+    s = make_session()
+    requests = recorded_future_salts_requests(
+        s, mono, current_left=Session.FUTURE_SALTS_INTERVAL + 30
+    )
+
+    await s._update_future_salts()
+
+    mono["t"] += Session.FUTURE_SALTS_INTERVAL + 1
+
+    await s._update_future_salts()
+
+    assert len(requests) == 2
+    assert s._current_salt() == CURRENT_SALT
+    assert s._salt_valid_until > mono["t"] + Session.FUTURE_SALTS_THRESHOLD
+
+
+async def test_a_bad_server_salt_overrides_the_pool(monkeypatch, clock, mono):
+    s, sent = salt_session(monkeypatch, clock)
+    requests = recorded_future_salts_requests(s, mono, current_left=30)
+    send = Session.send.__get__(s)
+
+    await s._update_future_salts()
+
+    await feed(
+        s,
+        raw.types.BadServerSalt(
+            bad_msg_id=4, bad_msg_seqno=0, error_code=48, new_server_salt=NEW_SALT
+        ),
+        server_msg_id(clock["real"]),
+    )
+
+    assert s.salt == NEW_SALT
+
+    mono["t"] += 60
+    await send(raw.functions.Ping(ping_id=0), wait_response=False)
+
+    assert salts_of(sent, raw.functions.Ping.ID) == [NEW_SALT], (
+        "a pool the server has just contradicted must not override its salt"
+    )
+
+    await s._update_future_salts()
+
+    assert len(requests) == 2, "the dropped pool must be asked for again"
+
+
+async def test_a_bad_server_salt_nobody_awaits_still_updates_the_salt(clock):
+    s = make_session()
+    s.salt = STALE_SALT
+
+    await feed(
+        s,
+        raw.types.BadServerSalt(
+            bad_msg_id=4, bad_msg_seqno=0, error_code=48, new_server_salt=NEW_SALT
+        ),
+        server_msg_id(clock["real"]),
+    )
+
+    assert s.salt == NEW_SALT
+
+
+async def test_a_bad_server_salt_still_resends_the_call_with_the_new_salt(
+    monkeypatch, clock, mono
+):
+    s, sent = salt_session(monkeypatch, clock)
+    s.salt = STALE_SALT
+    rejected = []
+
+    def answer(constructor, msg_id):
+        if constructor != raw.functions.Ping.ID:
+            return None
+
+        if not rejected:
+            rejected.append(msg_id)
+            return raw.types.BadServerSalt(
+                bad_msg_id=msg_id, bad_msg_seqno=0, error_code=48, new_server_salt=NEW_SALT
+            )
+
+        return raw.types.Pong(msg_id=msg_id, ping_id=7)
+
+    s.connection.answer = answer
+
+    result = await s.send(raw.functions.Ping(ping_id=7), timeout=5)
+
+    assert isinstance(result, raw.types.Pong)
+    assert salts_of(sent, raw.functions.Ping.ID) == [STALE_SALT, NEW_SALT]
+
+
+async def test_an_unanswered_future_salts_request_does_not_stall_the_session(
+    monkeypatch, clock, mono
+):
+    monkeypatch.setattr(Session, "START_TIMEOUT", 0.05)
+
+    s, sent = salt_session(monkeypatch, clock)
+    s.salt = CURRENT_SALT
+    ping = raw.functions.PingDelayDisconnect.ID
+
+    await run_ping_worker(s, monkeypatch, lambda: len(salts_of(sent, ping)) >= 5)
+
+    assert len(salts_of(sent, raw.functions.GetFutureSalts.ID)) == 1, (
+        "a lost answer is asked for again a minute later, not on every ping"
+    )
+    assert salts_of(sent, ping) == [CURRENT_SALT] * len(salts_of(sent, ping))
+    assert not s.results, "the unanswered request must not leave its slot behind"

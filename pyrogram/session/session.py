@@ -96,6 +96,14 @@ class Session:
     MAX_PENDING_UPDATES = int(os.environ.get("WZGRAM_MAX_PENDING_UPDATES", 256))
     INLINE_CRYPTO_MAX = int(os.environ.get("WZGRAM_INLINE_CRYPTO_MAX", 32 * 1024))
 
+    # A new pool of salts is asked for when the pool is empty or the salt in use has
+    #  under a minute left, and never more often than once a minute. Thresholds and
+    #  count are TDLib's:
+    #  https://github.com/tdlib/td/blob/d1085f9cebc5a62379991ae1652673954f229c1f/td/mtproto/AuthData.h#L233-L245
+    FUTURE_SALTS_COUNT = 64
+    FUTURE_SALTS_THRESHOLD = 60
+    FUTURE_SALTS_INTERVAL = 60
+
     TRANSPORT_ERRORS = Connection.TRANSPORT_ERRORS
 
     def __init__(
@@ -128,6 +136,15 @@ class Session:
         self.msg_factory = MsgFactory()
 
         self.salt = 0
+
+        # A salt is retired every so often and a session holding a single one is
+        #  rejected once it is: https://core.telegram.org/mtproto/description
+        #  The pool keeps the salts that follow it as (valid_since, valid_until, salt)
+        #  on the monotonic clock, so neither the local clock nor a resynced MTProto
+        #  time offset can move the switch-over.
+        self._salt_valid_until = 0.0
+        self._future_salts: list[tuple[float, float, int]] = []
+        self._future_salts_requested_at: Optional[float] = None
 
         self.pending_acks = set()
 
@@ -476,7 +493,7 @@ class Session:
             )
 
             if isinstance(msg.body, raw.types.BadServerSalt):
-                self.salt = msg.body.new_server_salt
+                self._set_salt(msg.body.new_server_salt)
 
             rejected = is_bad_notification and msg.body.error_code in (16, 17)
 
@@ -539,7 +556,7 @@ class Session:
                 continue
 
             if isinstance(msg.body, raw.types.NewSessionCreated):
-                self.salt = msg.body.server_salt
+                self._set_salt(msg.body.server_salt)
                 continue
 
             msg_id = None
@@ -594,7 +611,87 @@ class Session:
             except (OSError, TimeoutError, RPCError):
                 pass
 
+            if self.ping_task_event.is_set():
+                break
+
+            try:
+                await self._update_future_salts()
+            # Only logged: the salt in use still has a minute left, and a
+            #  BadServerSalt recovers the session anyway.
+            except (OSError, RPCError, BadMsgNotification) as e:
+                log.info("Could not get future salts: %s: %s", type(e).__name__, e)
+
         log.info("PingTask stopped")
+
+    def _set_salt(self, salt: int):
+        """Take a salt the server handed out directly.
+
+        The server only does so when the salt the session holds is not the one it
+        expects, so the pool that salt came from is dropped and asked for again.
+        """
+        self.salt = salt
+        self._salt_valid_until = 0.0
+        self._future_salts.clear()
+
+    def _current_salt(self) -> int:
+        """Get the salt to pack with, moving on to the pooled ones that are due"""
+        if self._future_salts:
+            now = time.monotonic()
+
+            while self._future_salts and self._future_salts[0][0] <= now:
+                _, self._salt_valid_until, self.salt = self._future_salts.pop(0)
+
+        return self.salt
+
+    def _future_salts_due(self) -> bool:
+        now = time.monotonic()
+
+        if (
+            self._future_salts_requested_at is not None
+            and now - self._future_salts_requested_at < self.FUTURE_SALTS_INTERVAL
+        ):
+            return False
+
+        # Promote first, so the deadline checked is the one of the salt in use.
+        self._current_salt()
+
+        return (
+            not self._future_salts
+            or self._salt_valid_until - now <= self.FUTURE_SALTS_THRESHOLD
+        )
+
+    async def _update_future_salts(self):
+        if not self._future_salts_due():
+            return
+
+        self._future_salts_requested_at = time.monotonic()
+
+        # START_TIMEOUT rather than WAIT_TIMEOUT: stop() waits on the ping task, and
+        #  an answer that never comes is simply asked for again a minute later.
+        answer = await self.send(
+            raw.functions.GetFutureSalts(num=self.FUTURE_SALTS_COUNT),
+            timeout=self.START_TIMEOUT
+        )
+
+        # Anything else must not end the ping task: the pool is asked for again later.
+        if not isinstance(answer, FutureSalts):
+            log.info("Could not get future salts: unexpected answer %s", type(answer).__name__)
+            return
+
+        # The answer's `now` is the server's clock: each salt is placed relative to
+        #  it, so a local clock or time offset that is off does not shift them.
+        received_at = time.monotonic()
+
+        self._future_salts = sorted(
+            (
+                received_at + salt.valid_since - answer.now,
+                received_at + salt.valid_until - answer.now,
+                salt.salt
+            )
+            for salt in answer.salts
+        )
+
+        self._current_salt()
 
     async def flush_acks(self):
         """Send whatever acks are owed, however few.
@@ -731,6 +828,7 @@ class Session:
         log.debug("Sent: %s", message)
 
         delivered = False
+        salt = self._current_salt()
 
         try:
             if len(serialized) <= Session.INLINE_CRYPTO_MAX:
@@ -738,7 +836,7 @@ class Session:
                     message.msg_id,
                     message.seq_no,
                     serialized,
-                    self.salt,
+                    salt,
                     self.session_id,
                     self.auth_key,
                     self.auth_key_id
@@ -750,7 +848,7 @@ class Session:
                     message.msg_id,
                     message.seq_no,
                     serialized,
-                    self.salt,
+                    salt,
                     self.session_id,
                     self.auth_key,
                     self.auth_key_id
@@ -799,7 +897,7 @@ class Session:
             if isinstance(result, raw.types.BadServerSalt):
                 if retry > 3:
                     raise BadMsgNotification(result.error_code)
-                self.salt = result.new_server_salt
+                # handle_packet has already taken the new salt, so this only re-sends.
                 return await self.send(data, wait_response, timeout, retry + 1)
 
             return result
