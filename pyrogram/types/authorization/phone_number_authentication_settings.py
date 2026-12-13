@@ -83,7 +83,7 @@ class PhoneNumberAuthenticationSettings(Object):
             if self.firebase_authentication_settings is not None
             else None,
             unknown_number=self.has_unknown_phone_number,
-            logout_tokens=self.authentication_tokens,
+            logout_tokens=self.authentication_tokens or None,
             token=getattr(self.firebase_authentication_settings, "device_token", None),
             app_sandbox=getattr(self.firebase_authentication_settings, "is_app_sandbox", None),
         )

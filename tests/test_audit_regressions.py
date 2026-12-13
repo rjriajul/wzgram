@@ -5446,6 +5446,15 @@ async def test_edit_story_media_without_media_does_not_crash():
     assert result is None
     assert isinstance(client.sent[0], raw.functions.stories.EditStory)
     assert client.sent[0].media is None
+    # no caption given: the request must not touch (and so must not clear) the caption
+    assert client.sent[0].caption is None
+    assert client.sent[0].entities is None
+    client.sent[0].write()
+
+    await client.edit_story_media("me", 5, media=None, caption="hi")
+
+    assert (client.sent[1].caption, client.sent[1].entities) == ("hi", [])
+    client.sent[1].write()
 
 
 async def test_a_venue_with_a_foursquare_id_names_its_provider():

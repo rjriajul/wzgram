@@ -55,7 +55,7 @@ class SetManagedBotAccessSettings:
             raw.functions.bots.EditAccessSettings(
                 bot=await self.resolve_peer(user_id),
                 restricted=is_access_restricted,
-                add_users=[await self.resolve_peer(i) for i in added_user_ids] if added_user_ids is not None else None,
+                add_users=[await self.resolve_peer(i) for i in added_user_ids] if added_user_ids else None,
             )
         )
 

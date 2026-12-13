@@ -174,7 +174,11 @@ class EditStoryMedia:
                         file=file,
                     )
 
-            message, entities = (await utils.parse_text_entities(self, caption, parse_mode, caption_entities)).values()
+            if caption is None and not caption_entities:
+                # no caption given: leave the story's caption as it is
+                message, entities = None, None
+            else:
+                message, entities = (await utils.parse_text_entities(self, caption, parse_mode, caption_entities)).values()
 
             music_doc = None
             if music:
@@ -201,7 +205,8 @@ class EditStoryMedia:
                             media=media,
                             media_areas=[await area.write(self) for area in (media_areas or [])] or None,
                             caption=message,
-                            entities=entities,
+                            # caption and entities share one flag: a set caption needs the vector
+                            entities=entities or ([] if message is not None else None),
                             privacy_rules=None,
                             music=music_doc,
                         )

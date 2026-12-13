@@ -155,7 +155,7 @@ class Poll(Object, Update):
     ) -> "Poll":
         poll: raw.types.Poll = media_poll.poll
         poll_results: raw.types.PollResults = media_poll.results
-        results: List[raw.types.PollAnswerVoters] = poll_results.results
+        results: List[raw.types.PollAnswerVoters] = poll_results.results or []
 
         chosen_option_ids = []
         correct_option_ids = []
@@ -231,7 +231,7 @@ class Poll(Object, Update):
                 client,
                 raw.types.TextWithEntities(
                     text=poll_results.solution,
-                    entities=poll_results.solution_entities
+                    entities=poll_results.solution_entities or []
                 )
             )
             if poll_results.solution
@@ -267,7 +267,7 @@ class Poll(Object, Update):
             if update.poll is not None:
                 return await Poll._parse(client, update, users=users, chats=chats)
 
-            results = update.results.results
+            results = update.results.results or []
             chosen_option_ids = []
             correct_option_ids = []
             options = []

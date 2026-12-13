@@ -277,7 +277,7 @@ class SendInvoice:
                 phone_to_provider=send_phone_number_to_provider,
                 email_to_provider=send_email_to_provider,
                 max_tip_amount=max_tip_amount,
-                suggested_tip_amounts=suggested_tip_amounts,
+                suggested_tip_amounts=suggested_tip_amounts or None,
                 recurring=True if subscription_period is not None else None,
                 subscription_period=subscription_period,
                 terms_url=terms_url

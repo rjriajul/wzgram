@@ -61,7 +61,7 @@ class RemoveCollectionGifts:
             raw.functions.payments.UpdateStarGiftCollection(
                 peer=await self.resolve_peer(owner_id),
                 collection_id=collection_id,
-                delete_stargift=stargifts
+                delete_stargift=stargifts or None
             )
         )
 

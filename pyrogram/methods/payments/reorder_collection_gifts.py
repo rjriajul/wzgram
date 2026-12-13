@@ -62,7 +62,7 @@ class ReorderCollectionGifts:
             raw.functions.payments.UpdateStarGiftCollection(
                 peer=await self.resolve_peer(owner_id),
                 collection_id=collection_id,
-                order=stargifts
+                order=stargifts or None
             )
         )
 

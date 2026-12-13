@@ -78,7 +78,7 @@ class EditFolderInviteLink:
                 chatlist=raw.types.InputChatlistDialogFilter(filter_id=chat_folder_id),
                 slug=slug,
                 title=name,
-                peers=[await self.resolve_peer(i) for i in chat_ids] if chat_ids is not None else None,
+                peers=[await self.resolve_peer(i) for i in chat_ids] if chat_ids else None,
             )
         )
 

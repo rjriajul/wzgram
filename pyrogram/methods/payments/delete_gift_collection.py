@@ -19,7 +19,7 @@
 from typing import Union
 
 import pyrogram
-from pyrogram import raw, types
+from pyrogram import raw
 
 
 class DeleteGiftCollection:
@@ -27,7 +27,7 @@ class DeleteGiftCollection:
         self: "pyrogram.Client",
         owner_id: Union[int, str],
         collection_id: int
-    ) -> "types.GiftCollection":
+    ) -> bool:
         """Deletes a gift collection.
 
         .. include:: /_includes/usable-by/users.rst

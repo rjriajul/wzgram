@@ -18,7 +18,7 @@
 from typing import List, Union
 
 import pyrogram
-from pyrogram import raw, types
+from pyrogram import raw
 
 
 class ReorderGiftCollections:
@@ -26,7 +26,7 @@ class ReorderGiftCollections:
         self: "pyrogram.Client",
         owner_id: Union[int, str],
         collection_ids: List[int]
-    ) -> "types.GiftCollection":
+    ) -> bool:
         """Changes order of gift collections.
 
         .. include:: /_includes/usable-by/users.rst

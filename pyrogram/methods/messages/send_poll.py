@@ -288,7 +288,7 @@ class SendPoll:
             )).values()
         else:
             solution_text = None
-            solution_entities = []
+            solution_entities = None
 
         if solution_text is not None and not solution_entities:
             solution_entities = _EmptyEntities()
@@ -349,9 +349,9 @@ class SendPoll:
                         shuffle_answers=shuffle_options,
                         hide_results_until_close=hide_results_until_closes,
                         subscribers_only=members_only,
-                        countries_iso2=country_codes,
+                        countries_iso2=country_codes or None,
                     ),
-                    correct_answers=correct,
+                    correct_answers=correct or None,
                     solution=solution_text,
                     solution_entities=solution_entities,
                     solution_media=solution_media,

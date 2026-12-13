@@ -42,6 +42,16 @@ INT_RE = re.compile(r"int(\d+)")
 
 CORE_TYPES = ["int", "long", "int128", "int256", "double", "bytes", "string", "Bool", "true"]
 
+# The TL core return types have no module under `raw.base`: `Bool`, `int` and `long` decode
+# to Python builtins, and `FutureSalts` is hand-written in `pyrogram/raw/core` because its
+# constructor is parsed manually (see `source/sys_msgs.tl`).
+CORE_RETURN_TYPE_HINTS = {
+    "Bool": "bool",
+    "int": "int",
+    "long": "int",
+    "FutureSalts": "raw.core.FutureSalts",
+}
+
 WARNING = """
 # # # # # # # # # # # # # # # # # # # # # # # #
 #               !!! WARNING !!!               #
@@ -97,14 +107,18 @@ def camel(s: str):
 # noinspection PyShadowingBuiltins, PyShadowingNames
 def get_return_type_hint(qualtype: str) -> str:
     """Get return type hint for generic TLObject"""
+    def resolve(name: str) -> str:
+        if name in CORE_RETURN_TYPE_HINTS:
+            return CORE_RETURN_TYPE_HINTS[name]
+
+        ns, name = name.split(".") if "." in name else ("", name)
+        return f'raw.base.{".".join([ns, name]).strip(".")}'
+
     if qualtype.startswith("Vector"):
         # Extract inner type from Vector<Type>
-        inner = qualtype.split("<")[1][:-1]
-        ns, name = inner.split(".") if "." in inner else ("", inner)
-        return f'"List[raw.base.{".".join([ns, name]).strip(".")}]"'
+        return f'"List[{resolve(qualtype.split("<")[1][:-1])}]"'
     else:
-        ns, name = qualtype.split(".") if "." in qualtype else ("", qualtype)
-        return f'"raw.base.{".".join([ns, name]).strip(".")}"'
+        return f'"{resolve(qualtype)}"'
 
 
 # noinspection PyShadowingBuiltins, PyShadowingNames
@@ -549,6 +563,7 @@ def start(format: bool = False):
 
             if re.match(r"flags\d?", arg_name) and arg_type == "#":
                 write_flags = []
+                flag_fields = {}
 
                 for i in c.args:
                     flag = FLAGS_RE_2.match(i[1])
@@ -557,11 +572,26 @@ def start(format: bool = False):
                         if arg_name != f"flags{flag.group(1)}":
                             continue
 
-                        if flag.group(3) == "true" or flag.group(3).startswith("Vector"):
+                        flag_fields.setdefault(flag.group(2), []).append((i[0], flag.group(3)))
+
+                        if flag.group(3) == "true":
                             write_flags.append(f"{arg_name} |= (1 << {flag.group(2)}) if self.{i[0]} else 0")
                         else:
                             write_flags.append(
                                 f"{arg_name} |= (1 << {flag.group(2)}) if self.{i[0]} is not None else 0")
+
+                for bit, members in flag_fields.items():
+                    # Flag-only fields carry no payload; a set bit requires every payload field on it
+                    payload_fields = [name for name, field_type in members if field_type != "true"]
+
+                    if len(members) < 2 or not payload_fields:
+                        continue
+
+                    missing = " or ".join(f"self.{name} is None" for name in payload_fields)
+                    write_flags.extend([
+                        f"if {arg_name} & (1 << {bit}) and ({missing}):",
+                        f'    raise ValueError("{c.name} requires all of: {", ".join(payload_fields)}")'
+                    ])
 
                 write_flags = "\n        ".join([
                     f"{arg_name} = 0",
@@ -591,13 +621,13 @@ def start(format: bool = False):
                     sub_type = arg_type.split("<")[1][:-1]
 
                     write_types += "\n        "
-                    write_types += f"if self.{arg_name}:\n            "
+                    write_types += f"if self.{arg_name} is not None:\n            "
                     write_types += "b.write(Vector(self.{}{}))\n        ".format(
                         arg_name, f", {sub_type.title()}" if sub_type in CORE_TYPES else ""
                     )
 
                     read_types += "\n        "
-                    read_types += "{} = TLObject.read(b{}) if flags{} & (1 << {}) else []\n        ".format(
+                    read_types += "{} = TLObject.read(b{}) if flags{} & (1 << {}) else None\n        ".format(
                         arg_name, f", {sub_type.title()}" if sub_type in CORE_TYPES else "", number, index
                     )
                 else:

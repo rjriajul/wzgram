@@ -88,8 +88,8 @@ class GetChatEventLog:
                     events_filter=filters.write() if filters else None,
                     admins=(
                         [await self.resolve_peer(i) for i in user_ids]
-                        if user_ids is not None
-                        else user_ids
+                        if user_ids
+                        else None
                     )
                 )
             )

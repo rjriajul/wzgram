@@ -132,7 +132,7 @@ def write_button_type(
     if switch_inline_query_chosen_chat is not None:
         return raw.types.InlineButtonTypeSwitchInline(
             query=switch_inline_query_chosen_chat.query or "",
-            peer_types=switch_inline_query_chosen_chat._peer_types()
+            peer_types=switch_inline_query_chosen_chat._peer_types() or None
         )
 
     if switch_inline_query is not None:

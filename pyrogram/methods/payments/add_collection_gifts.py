@@ -61,7 +61,7 @@ class AddCollectionGifts:
             raw.functions.payments.UpdateStarGiftCollection(
                 peer=await self.resolve_peer(owner_id),
                 collection_id=collection_id,
-                add_stargift=stargifts
+                add_stargift=stargifts or None
             )
         )
 

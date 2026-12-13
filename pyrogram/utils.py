@@ -180,7 +180,7 @@ async def parse_messages(
 ) -> List["types.Message"]:
     users = {i.id: i for i in getattr(messages, "users", [])}
     chats = {i.id: i for i in getattr(messages, "chats", [])}
-    topics = {i.id: i for i in getattr(messages, "topics", [])}
+    topics = {i.id: i for i in getattr(messages, "topics", None) or []}
 
     parsed_messages = []
 
@@ -789,7 +789,7 @@ def parse_text_with_entities(client, message: "raw.types.TextWithEntities", user
             lambda x: x is not None,
             [
                 types.MessageEntity._parse(client, entity, users)
-                for entity in getattr(message, "entities", [])
+                for entity in getattr(message, "entities", None) or []
             ]
         )
     )

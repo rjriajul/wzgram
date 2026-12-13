@@ -349,7 +349,7 @@ class Story(Object, Update):
             forwards=getattr(story.views, "forwards_count", None)
             reactions=[
                 types.Reaction._parse_count(client, reaction)
-                for reaction in getattr(story.views, "reactions", [])
+                for reaction in getattr(story.views, "reactions", None) or []
             ] or None
             reactions_count = getattr(story.views, "reactions_count", None)
 
@@ -372,13 +372,13 @@ class Story(Object, Update):
                         ttl_seconds=media.ttl_seconds,
                         video_cover=media.video_cover,
                         video_start_timestamp=media.video_timestamp,
-                        alternative_videos=getattr(story.media, "alt_documents", []))
+                        alternative_videos=getattr(story.media, "alt_documents", None) or [])
                     media_type = enums.MessageMediaType.VIDEO
             else:
                 media_type = enums.MessageMediaType.UNSUPPORTED
                 media = None
 
-        rules = {type(priv) for priv in story.privacy}
+        rules = {type(priv) for priv in story.privacy or []}
 
         if story.public or raw.types.PrivacyValueAllowAll in rules:
             privacy = enums.StoriesPrivacyRules.PUBLIC
@@ -392,7 +392,7 @@ class Story(Object, Update):
         allowed = []
         disallowed = []
 
-        for priv in story.privacy:
+        for priv in story.privacy or []:
             if isinstance(priv, raw.types.PrivacyValueAllowUsers):
                 allowed += (types.User._parse(client, users.get(user_id, None)) for user_id in priv.users)
             elif isinstance(priv, raw.types.PrivacyValueAllowChatParticipants):
@@ -405,7 +405,7 @@ class Story(Object, Update):
         allowed_users = types.List(u for u in allowed if u) or None
         disallowed_users = types.List(u for u in disallowed if u) or None
 
-        entities = [e for e in (types.MessageEntity._parse(client, entity, {}) for entity in story.entities) if e]
+        entities = [e for e in (types.MessageEntity._parse(client, entity, {}) for entity in story.entities or []) if e]
 
         return Story(
             id=story.id,
@@ -441,7 +441,7 @@ class Story(Object, Update):
             media_areas=types.List(
                 [
                     await types.MediaArea._parse(client, area, chats)
-                    for area in getattr(story, "media_areas", [])
+                    for area in getattr(story, "media_areas", None) or []
                 ]
             ) or None,
             raw=story,
