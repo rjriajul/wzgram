@@ -2812,3 +2812,126 @@ async def test_sign_in_bot_migration_keeps_dc_and_address_in_step():
     assert client.storage.values["dc_id"] == 5
     assert client.storage.values["server_address"] == "10.0.0.5"
     assert client.storage.values["auth_key"] == b"migrated-key"
+
+
+# Name the missing IPv6 route at the proxy.
+_IPV6_DC_ADDRESS: Final[tuple[str, int]] = ("2001:67c:4e8:f002::a", 443)
+_IPV4_DC_ADDRESS: Final[tuple[str, int]] = ("149.154.167.51", 443)
+
+
+class _RefusingSocksProxy:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    async def connect(self, *, dest_host: str, dest_port: int, timeout: float):
+        raise self.error
+
+
+def _transport_dialing_into(proxy, *, error: Exception) -> TCPAbridged:
+    transport = TCPAbridged(proxy=proxy, dc_id=2)
+    refusing = _RefusingSocksProxy(error)
+
+    async def build() -> _RefusingSocksProxy:
+        return refusing
+
+    transport._build_socks_proxy = build
+    return transport
+
+
+@pytest.mark.parametrize(
+    ("reply_code", "reply_message"),
+    [(0x03, "Network unreachable"), (0x04, "Host unreachable"), (0x08, "Address type not supported")],
+)
+async def test_connect_via_socks_proxy_names_the_missing_ipv6_route(reply_code: int, reply_message: str) -> None:
+    from python_socks import ProxyError
+
+    refused = ProxyError(reply_message, error_code=reply_code)
+    transport = _transport_dialing_into(SOCKS5Proxy(hostname="1.2.3.4", port=1080), error=refused)
+
+    with pytest.raises(ProxyError) as raised:
+        await transport._connect_via_socks_proxy(_IPV6_DC_ADDRESS)
+
+    assert str(raised.value) == (
+        f"the proxy at 1.2.3.4:1080 has no IPv6 route to the DC at "
+        f"[2001:67c:4e8:f002::a]:443 and answered {reply_message}; build the Client with "
+        f"ipv6=False to reach it over IPv4"
+    )
+    assert raised.value.__cause__ is refused
+    assert raised.value.error_code == reply_code
+
+
+@pytest.mark.parametrize(
+    ("address", "code"),
+    [(_IPV4_DC_ADDRESS, 0x03), (_IPV6_DC_ADDRESS, 0x02)],
+    ids=["ipv4-dial", "not-a-routing-reply"],
+)
+async def test_connect_via_socks_proxy_leaves_other_failures_alone(address, code: int) -> None:
+    from python_socks import ProxyError
+
+    refused = ProxyError("refused", error_code=code)
+    transport = _transport_dialing_into(SOCKS5Proxy(hostname="1.2.3.4", port=1080), error=refused)
+
+    with pytest.raises(ProxyError) as raised:
+        await transport._connect_via_socks_proxy(address)
+
+    assert raised.value is refused
+
+
+async def test_connect_via_socks_proxy_names_a_socks4_rejection_of_an_ipv6_dial() -> None:
+    from python_socks import ProxyError
+
+    refused = ProxyError("Request rejected or failed", error_code=0x5B)
+    transport = _transport_dialing_into(SOCKS4Proxy(hostname="1.2.3.4", port=1080), error=refused)
+
+    with pytest.raises(ProxyError) as raised:
+        await transport._connect_via_socks_proxy(_IPV6_DC_ADDRESS)
+
+    assert str(raised.value) == (
+        "the proxy at 1.2.3.4:1080 could not dial, over SOCKS4a (SOCKS4 has no IPv6 address "
+        "type), the DC at [2001:67c:4e8:f002::a]:443 and answered Request rejected or failed; "
+        "build the Client with ipv6=False, or use a SOCKS5 proxy"
+    )
+    assert raised.value.__cause__ is refused
+    assert raised.value.error_code == 0x5B
+
+
+async def test_connect_via_socks_proxy_dials_ipv6_through_a_socks4a_proxy() -> None:
+    # python_socks sends the IPv6 literal in the SOCKS4a hostname field; a proxy
+    #  that resolves it (e.g. `ssh -D`) grants the request and the dial succeeds.
+    requested: list[tuple[str, int]] = []
+
+    async def socks4a(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        head = await reader.readexactly(8)
+        await reader.readuntil(b"\0")  # user id
+        host = (await reader.readuntil(b"\0"))[:-1].decode()
+        requested.append((host, int.from_bytes(head[2:4], "big")))
+        writer.write(b"\x00\x5a" + b"\x00" * 6)
+        await writer.drain()
+        # close our side too: since 3.12 server.wait_closed() waits for every connection
+        writer.close()
+
+    server = await asyncio.start_server(socks4a, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    transport = TCPAbridged(proxy=SOCKS4Proxy(hostname="127.0.0.1", port=port), dc_id=2)
+
+    try:
+        await asyncio.wait_for(transport._connect_via_socks_proxy(_IPV6_DC_ADDRESS), 5)
+        assert transport.writer is not None
+        assert requested == [_IPV6_DC_ADDRESS]
+    finally:
+        if transport.writer is not None:
+            transport.writer.close()
+        server.close()
+        await asyncio.wait_for(server.wait_closed(), 5)
+
+
+async def test_connect_via_socks_proxy_still_dials_ipv4_through_socks4() -> None:
+    from python_socks import ProxyError
+
+    refused = ProxyError("Request rejected or failed", error_code=91)
+    transport = _transport_dialing_into(SOCKS4Proxy(hostname="1.2.3.4", port=1080), error=refused)
+
+    with pytest.raises(ProxyError) as raised:
+        await transport._connect_via_socks_proxy(_IPV4_DC_ADDRESS)
+
+    assert raised.value is refused

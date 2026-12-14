@@ -18,6 +18,7 @@
 
 import asyncio
 import hashlib
+import ipaddress
 import logging
 import os
 import socket
@@ -25,7 +26,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import ClassVar, Final, NamedTuple, Optional, Tuple
 
-from python_socks import ProxyType
+from python_socks import ProxyError, ProxyType
 from python_socks.async_.asyncio import Proxy as SocksProxy
 
 from pyrogram.connection.proxy import (
@@ -80,6 +81,25 @@ _PYTHON_SOCKS_TYPES: Final[dict] = {
     ProxyScheme.SOCKS5: ProxyType.SOCKS5,
     ProxyScheme.HTTP: ProxyType.HTTP,
 }
+
+# SOCKS5 replies meaning the proxy itself could not reach the destination:
+#  X'03' network unreachable, X'04' host unreachable, X'08' address type not
+#  supported. python_socks passes the code through on ProxyError.error_code.
+#  https://datatracker.ietf.org/doc/html/rfc1928#section-6
+_SOCKS5_NO_ROUTE_REPLIES: Final[frozenset] = frozenset({0x03, 0x04, 0x08})
+
+# SOCKS4 has no IPv6 address type, so python_socks sends an IPv6 literal as a
+#  SOCKS4a hostname. A proxy that resolves it (e.g. `ssh -D`) connects fine; one
+#  that cannot answers 0x5B (91), "request rejected or failed".
+#  https://www.openssh.org/txt/socks4a.protocol
+_SOCKS4_REJECTED_REPLY: Final[int] = 0x5B
+
+
+def _is_ipv6_literal(host: str) -> bool:
+    try:
+        return isinstance(ipaddress.ip_address(host), ipaddress.IPv6Address)
+    except ValueError:
+        return False
 
 
 def generate_obfuscated2_nonce(
@@ -295,17 +315,57 @@ class TCP:
             password=proxy.password
         )
 
+    def _missing_ipv6_route_error(
+        self,
+        error: Exception,
+        destination_host: str,
+        destination_port: int
+    ) -> Optional[ProxyError]:
+        # With ipv6=True every DC address is an IPv6 literal, and through a proxy
+        #  the dial is the proxy's: one without an IPv6 route answers a
+        #  _SOCKS5_NO_ROUTE_REPLIES code, which otherwise surfaces as a bare
+        #  "ProxyError: Network unreachable" naming neither IPv6 nor the flag.
+        #  A SOCKS4 proxy that cannot resolve the SOCKS4a IPv6 literal rejects it
+        #  the same way.
+        proxy = self.proxy
+
+        if not isinstance(error, ProxyError) or not _is_ipv6_literal(destination_host):
+            return None
+
+        if isinstance(proxy, SOCKS5Proxy) and error.error_code in _SOCKS5_NO_ROUTE_REPLIES:
+            hint = "has no IPv6 route to"
+            fix = "build the Client with ipv6=False to reach it over IPv4"
+        elif isinstance(proxy, SOCKS4Proxy) and error.error_code == _SOCKS4_REJECTED_REPLY:
+            hint = "could not dial, over SOCKS4a (SOCKS4 has no IPv6 address type),"
+            fix = "build the Client with ipv6=False, or use a SOCKS5 proxy"
+        else:
+            return None
+
+        return ProxyError(
+            f"the proxy at {proxy.hostname}:{proxy.port} {hint} the DC at "
+            f"[{destination_host}]:{destination_port} and answered {error}; {fix}",
+            error_code=error.error_code
+        )
+
     async def _connect_via_socks_proxy(self, destination: tuple):
         dest_host, dest_port = destination
         proxy = await self._build_socks_proxy()
 
         log.info("Connecting to %s:%s via proxy %s", dest_host, dest_port, self.proxy.hostname)
 
-        sock = await proxy.connect(
-            dest_host=dest_host,
-            dest_port=dest_port,
-            timeout=TCP.CONNECT_TIMEOUT
-        )
+        try:
+            sock = await proxy.connect(
+                dest_host=dest_host,
+                dest_port=dest_port,
+                timeout=TCP.CONNECT_TIMEOUT
+            )
+        except Exception as e:
+            ipv6_route_error = self._missing_ipv6_route_error(e, dest_host, dest_port)
+
+            if ipv6_route_error is None:
+                raise
+
+            raise ipv6_route_error from e
 
         self.socket = sock
         self._configure_socket(sock)
