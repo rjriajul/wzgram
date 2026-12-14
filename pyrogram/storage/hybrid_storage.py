@@ -114,12 +114,43 @@ class HybridStorage(Storage):
         )
 
         self._queue: asyncio.Queue = asyncio.Queue(maxsize=queue_size)
+        self._queue_loop: Optional[asyncio.AbstractEventLoop] = None
         self._writer: Optional[asyncio.Task] = None
         self._closing = False
         self._dropped = 0
         self._inflight: Optional[str] = None
 
+    def _follow_running_loop(self) -> bool:
+        """Move the write queue onto the running loop when the client changed loops.
+
+        A queue binds to the first loop that waits on it, and a client keeps its
+        storage across ``asyncio.run`` calls, so the writer of the next run died on
+        its first ``get``. Queued writes move across. Returns True when the writer
+        was left on the old loop and dropped, so the caller can start another.
+        """
+        loop = asyncio.get_running_loop()
+
+        if loop is self._queue_loop:
+            return False
+
+        self._queue_loop = loop
+
+        old = self._queue
+        self._queue = asyncio.Queue(maxsize=old.maxsize)
+
+        while not old.empty():
+            self._queue.put_nowait(old.get_nowait())
+
+        if self._writer is not None and utils.left_on_another_loop(self._writer):
+            self._writer = None
+            self._inflight = None
+            return True
+
+        return False
+
     async def open(self) -> None:
+        self._follow_running_loop()
+
         await self.local.open()
         await self.backend.open()
 
@@ -275,6 +306,10 @@ class HybridStorage(Storage):
         # One budget for the whole shutdown, not one per step: a backend that is
         # simply gone would otherwise hold the client up for twice the timeout,
         # and shutdown is exactly when nobody is waiting for it to be thorough.
+        if self._follow_running_loop():
+            # still open, but its writer stayed behind on a loop that is gone
+            self._writer = utils.run_in_background(self._writer_loop())
+
         deadline = asyncio.get_running_loop().time() + self.flush_timeout
 
         await self.flush(timeout=self.flush_timeout)
@@ -315,6 +350,7 @@ class HybridStorage(Storage):
         await self.backend.close()
 
     async def delete(self) -> None:
+        self._follow_running_loop()
         await self._stop_writer()
         self._drain()
 

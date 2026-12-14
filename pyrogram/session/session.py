@@ -191,7 +191,39 @@ class Session:
         self.last_packet_received = 0.0
         self.last_used = time.monotonic()
 
+    def _adopt_running_loop(self):
+        """Move the session onto the running loop, ready to be started there.
+
+        A client started on one ``asyncio.run`` and called on the next finds this
+        session's tasks and socket on a loop that is gone, and its locks, events
+        and semaphores bound to it. Everything loop-bound is made anew and the
+        session is marked not started, so the next request restarts it here
+        instead of timing out against a connection nobody reads.
+        """
+        self.loop = asyncio.get_running_loop()
+
+        self._handler_lock = asyncio.Lock()
+        self._packet_semaphore = asyncio.Semaphore(Session.MAX_INFLIGHT_PACKETS)
+        self._update_semaphore = asyncio.Semaphore(32)
+        self._pending_updates = 0
+
+        if self._invoke_semaphore is not None:
+            self._invoke_semaphore = asyncio.Semaphore(Session.MAX_INFLIGHT_MEDIA)
+
+        self.ping_task_event = asyncio.Event()
+
+        self._restart_lock = asyncio.Lock()
+        self._restart_done = asyncio.Event()
+        self._restart_done.set()
+
+        self.is_started = asyncio.Event()
+        self._start_active = False
+        self._start_completed = asyncio.Event()
+
     async def start(self, max_attempts: Optional[int] = None):
+        if self.loop is not asyncio.get_running_loop():
+            self._adopt_running_loop()
+
         self._stopping = False
         self._start_exc = None
         self._start_active = True
@@ -226,7 +258,7 @@ class Session:
                 try:
                     await self.connection.connect()
 
-                    self.recv_task = self.loop.create_task(self.recv_worker())
+                    self.recv_task = asyncio.create_task(self.recv_worker())
 
                     await self.send(raw.functions.Ping(ping_id=0), timeout=handshake_timeout)
 
@@ -264,7 +296,7 @@ class Session:
                             timeout=handshake_timeout
                         )
 
-                    self.ping_task = self.loop.create_task(self.ping_worker())
+                    self.ping_task = asyncio.create_task(self.ping_worker())
 
                     log.info("Session initialized: Layer %s", layer)
                     log.info("Device: %s - %s", self.client.device_model, self.client.app_version)
@@ -346,7 +378,9 @@ class Session:
 
         self.ping_task_event.set()
 
-        if self.ping_task is not None:
+        # tasks a session started on a loop that has since gone (a client stopped on
+        # a later asyncio.run) cannot be awaited from this one; they are dropped
+        if self.ping_task is not None and not utils.left_on_another_loop(self.ping_task):
             try:
                 await self.ping_task
             except (Exception, asyncio.CancelledError):
@@ -354,17 +388,23 @@ class Session:
 
         self.ping_task_event.clear()
 
-        if self.recv_task and self.recv_task is not asyncio.current_task():
+        if (
+            self.recv_task
+            and self.recv_task is not asyncio.current_task()
+            and not utils.left_on_another_loop(self.recv_task)
+        ):
             self.recv_task.cancel()
             try:
                 await self.recv_task
             except (Exception, asyncio.CancelledError):
                 pass
 
-        for task in list(self._packet_tasks):
+        packet_tasks = [task for task in self._packet_tasks if not utils.left_on_another_loop(task)]
+
+        for task in packet_tasks:
             task.cancel()
         if self._packet_tasks:
-            await asyncio.gather(*self._packet_tasks, return_exceptions=True)
+            await asyncio.gather(*packet_tasks, return_exceptions=True)
             self._packet_tasks.clear()
 
         self.stored_msg_ids.clear()
@@ -426,7 +466,7 @@ class Session:
 
         log.warning("Discarding packet and closing connection: %s", reason)
 
-        utils.run_in_background(self._safe_restart(), self.loop)
+        utils.run_in_background(self._safe_restart())
 
     async def handle_packet(self, packet):
         try:
@@ -442,7 +482,7 @@ class Session:
                     self.auth_key_id
                 )
             else:
-                msg_id, seq_no, length, body_bytes, total_len = await self.loop.run_in_executor(
+                msg_id, seq_no, length, body_bytes, total_len = await asyncio.get_running_loop().run_in_executor(
                     self.connection.protocol.crypto_executor,
                     warpcrypto.unpack_message,
                     packet,
@@ -725,7 +765,7 @@ class Session:
 
             return
 
-        task = utils.run_in_background(self._run_update(body), self.loop)
+        task = utils.run_in_background(self._run_update(body))
         self._pending_updates += 1
         task.add_done_callback(self._update_done)
 
@@ -799,8 +839,9 @@ class Session:
                 self._packet_semaphore.release()
                 break
 
-            task = self.loop.create_task(self._handle_packet_wrapper(packet))
-            task.add_done_callback(lambda _: self._packet_semaphore.release())
+            task = asyncio.create_task(self._handle_packet_wrapper(packet))
+            # the semaphore it took, not whatever the session holds when it ends
+            task.add_done_callback(lambda _, slots=self._packet_semaphore: slots.release())
 
         log.info("NetworkTask stopped")
 
@@ -842,7 +883,7 @@ class Session:
                     self.auth_key_id
                 )
             else:
-                payload = await self.loop.run_in_executor(
+                payload = await asyncio.get_running_loop().run_in_executor(
                     self.connection.protocol.crypto_executor,
                     warpcrypto.pack_message,
                     message.msg_id,
@@ -923,6 +964,9 @@ class Session:
         sleep_threshold: float = SLEEP_THRESHOLD
     ):
         self.last_used = time.monotonic()
+
+        if self.loop is not asyncio.get_running_loop() and not self._closed:
+            self._adopt_running_loop()
 
         if self._invoke_semaphore is None:
             return await self._invoke(query, retries, timeout, sleep_threshold)

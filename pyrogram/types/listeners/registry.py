@@ -518,3 +518,17 @@ class ListenerRegistry:
 
     def reopen(self):
         self.closed = False
+
+    def _rebuild_loop_bound_state(self):
+        """Wake the reaper through an event of the loop the client now runs on.
+
+        Called by the client when it connects on a new loop. A reaper left on the
+        old one can never run again, so the next timeout starts a fresh one.
+        """
+        reaper = self._reaper
+
+        if reaper is not None and not reaper.done() and reaper.get_loop() is asyncio.get_running_loop():
+            return
+
+        self._wake = asyncio.Event()
+        self._reaper = None

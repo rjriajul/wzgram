@@ -73,6 +73,6 @@ class Restart:
         if block:
             await do_it()
         else:
-            utils.run_in_background(do_it(), self.loop)
+            utils.run_in_background(do_it())
 
         return self

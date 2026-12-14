@@ -172,7 +172,7 @@ class SaveFile:
 
             async def read_batch():
                 batch_size = min(PART_SIZE * n_workers, MAX_BATCH)
-                return await self.loop.run_in_executor(
+                return await asyncio.get_running_loop().run_in_executor(
                     self.executor, fp.read, batch_size
                 )
 
@@ -245,7 +245,7 @@ class SaveFile:
                     own=ReadAhead.OWN_SLOTS if is_bot or not is_premium else 0
                 )
                 workers = [
-                    self.loop.create_task(worker(pool[i % len(pool)]))
+                    asyncio.create_task(worker(pool[i % len(pool)]))
                     for i in range(n_workers)
                 ]
             except BaseException:
@@ -279,7 +279,7 @@ class SaveFile:
                     if inspect.iscoroutinefunction(progress):
                         await func()
                     else:
-                        await self.loop.run_in_executor(self.executor, func)
+                        await asyncio.get_running_loop().run_in_executor(self.executor, func)
                 except StopTransmission:
                     raise
                 except Exception as e:
@@ -287,11 +287,11 @@ class SaveFile:
 
             try:
                 fp.seek(part_size * file_part)
-                next_batch_task = self.loop.create_task(read_batch())
+                next_batch_task = asyncio.create_task(read_batch())
 
                 while True:
                     batch = await next_batch_task
-                    next_batch_task = self.loop.create_task(read_batch())
+                    next_batch_task = asyncio.create_task(read_batch())
 
                     if not batch:
                         next_batch_task.cancel()

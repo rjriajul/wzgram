@@ -21,6 +21,7 @@ import logging
 
 import pyrogram
 from pyrogram import raw
+from pyrogram.utils import left_on_another_loop
 
 log = logging.getLogger(__name__)
 
@@ -68,10 +69,11 @@ class Terminate:
             self.media_pool_reaper_event.set()
 
             if self.media_pool_reaper_task is not None:
-                try:
-                    await self.media_pool_reaper_task
-                except (Exception, asyncio.CancelledError):
-                    log.exception("Error stopping media pool reaper")
+                if not left_on_another_loop(self.media_pool_reaper_task):
+                    try:
+                        await self.media_pool_reaper_task
+                    except (Exception, asyncio.CancelledError):
+                        log.exception("Error stopping media pool reaper")
 
                 self.media_pool_reaper_task = None
 
@@ -94,10 +96,11 @@ class Terminate:
             self.updates_watchdog_event.set()
 
             if self.updates_watchdog_task is not None:
-                try:
-                    await self.updates_watchdog_task
-                except (Exception, asyncio.CancelledError):
-                    log.exception("Error stopping updates watchdog")
+                if not left_on_another_loop(self.updates_watchdog_task):
+                    try:
+                        await self.updates_watchdog_task
+                    except (Exception, asyncio.CancelledError):
+                        log.exception("Error stopping updates watchdog")
 
                 self.updates_watchdog_task = None
 

@@ -204,6 +204,8 @@ class TCP:
 
         self.reader = None
         self.writer = None
+        # the loop that owns ``writer``'s transport, which only that loop can close
+        self._io_loop: Optional[asyncio.AbstractEventLoop] = None
 
         self.lock = asyncio.Lock()
 
@@ -497,6 +499,8 @@ class TCP:
 
             return
 
+        self._io_loop = asyncio.get_running_loop()
+
         try:
             await asyncio.wait_for(self._connect(address), TCP.CONNECT_TIMEOUT)
         except asyncio.TimeoutError:
@@ -518,13 +522,35 @@ class TCP:
             return
 
         try:
-            if self.writer is not None:
+            if self.writer is not None and self._io_loop not in (None, asyncio.get_running_loop()):
+                self._drop_foreign_transport()
+            elif self.writer is not None:
                 self.writer.close()
                 await asyncio.wait_for(self.writer.wait_closed(), TCP.TIMEOUT)
             elif self.socket is not None:
                 self.socket.close()
         except Exception as e:
             log.info("Close exception: %s %s", type(e).__name__, e)
+
+    def _drop_foreign_transport(self):
+        """End a connection opened on a loop other than the running one.
+
+        A client started on one ``asyncio.run`` and stopped on the next finds its
+        transport on a loop that is closed by then: closing it there raised "Event
+        loop is closed" and left the socket open. The socket is shut down right
+        here; the transport itself is closed by its own loop if that ever runs
+        again, or released with this object otherwise.
+        """
+        sock = self.writer.get_extra_info("socket")
+
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+        if not self._io_loop.is_closed():
+            self._io_loop.call_soon_threadsafe(self.writer.close)
 
     async def send(self, data: bytes):
         async with self.lock:

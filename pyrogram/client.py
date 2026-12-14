@@ -686,6 +686,8 @@ class Client(Methods):
         self._session_creation_gate = asyncio.Semaphore(4)
         self._transfer_shared = {}
 
+        self._app_config: Optional["raw.base.help.AppConfig"] = None
+
         self.is_connected = None
         self.is_initialized = None
 
@@ -714,6 +716,8 @@ class Client(Methods):
         self.media_pool_reaper_task = None
         self.media_pool_reaper_event = asyncio.Event()
 
+        self._primitives_loop: Optional[asyncio.AbstractEventLoop] = None
+
         if isinstance(loop, asyncio.AbstractEventLoop):
             self.loop = loop
         else:
@@ -740,7 +744,9 @@ class Client(Methods):
         try:
             self._loop = asyncio.get_running_loop()
         except RuntimeError:
-            if self._loop is None:
+            # asyncio.run() closes its loop on the way out, and a client that ran
+            # there must not hand that loop to the next run()
+            if self._loop is None or self._loop.is_closed():
                 self._loop = asyncio.new_event_loop()
                 asyncio.set_event_loop(self._loop)
         return self._loop
@@ -748,6 +754,37 @@ class Client(Methods):
     @loop.setter
     def loop(self, value: asyncio.AbstractEventLoop):
         self._loop = value
+
+    def _rebuild_loop_bound_state(self) -> None:
+        """Give the asyncio primitives the client keeps a fresh start on a new loop.
+
+        A lock, event or semaphore binds to the first loop that waits on it and
+        refuses every other one, so a client stopped on one ``asyncio.run`` and
+        started on the next died with "bound to a different event loop". Called
+        on every connect, on the loop the client is about to run on. The first
+        connect and a reconnect on the same loop keep everything as is: nothing
+        built in ``__init__`` is bound until it is first waited on.
+        """
+        loop = asyncio.get_running_loop()
+        previous, self._primitives_loop = self._primitives_loop, loop
+
+        if previous is None or previous is loop:
+            return
+
+        self.save_file_semaphore = asyncio.Semaphore(self.max_concurrent_transmissions)
+        self.get_file_semaphore = asyncio.Semaphore(self.max_concurrent_transmissions)
+        self._session_creation_gate = asyncio.Semaphore(4)
+        self._session_locks = {}
+        self._media_sessions_locks = {}
+        # the pacers keep what they learned and rebind their own lock; the shared
+        # download cap is a plain semaphore and starts over
+        self._transfer_shared.pop("download_in_flight", None)
+
+        self.updates_watchdog_event = asyncio.Event()
+        self.media_pool_reaper_event = asyncio.Event()
+
+        self.dispatcher._rebuild_loop_bound_state()
+        self.listeners._rebuild_loop_bound_state()
 
     async def __aenter__(self):
         return await self.start()
@@ -881,12 +918,12 @@ class Client(Methods):
             try:
                 if not self.phone_number:
                     while True:
-                        value = await ainput("Enter phone number or bot token: ", loop=self.loop)
+                        value = await ainput("Enter phone number or bot token: ")
 
                         if not value:
                             continue
 
-                        confirm = await ainput(f'Is "{value}" correct? (y/N): ', loop=self.loop)
+                        confirm = await ainput(f'Is "{value}" correct? (y/N): ')
 
                         if confirm.lower() == "y":
                             break
@@ -911,12 +948,12 @@ class Client(Methods):
             while True:
                 try:
                     while True:
-                        email = await ainput("Enter email: ", loop=self.loop)
+                        email = await ainput("Enter email: ")
 
                         if not email:
                             continue
 
-                        confirm = await ainput(f'Is "{email}" correct? (y/N): ', loop=self.loop)
+                        confirm = await ainput(f'Is "{email}" correct? (y/N): ')
 
                         if confirm.lower() == "y":
                             break
@@ -931,7 +968,7 @@ class Client(Methods):
                         )
                     )
 
-                    email_code = await ainput("Enter confirmation code: ", loop=self.loop)
+                    email_code = await ainput("Enter confirmation code: ")
 
                     email_sent_code = await self.invoke(
                         raw.functions.account.VerifyEmail(
@@ -968,7 +1005,7 @@ class Client(Methods):
 
         while True:
             if not self.phone_code:
-                self.phone_code = await ainput("Enter confirmation code: ", loop=self.loop)
+                self.phone_code = await ainput("Enter confirmation code: ")
 
             try:
                 signed_in = await self.sign_in(self.phone_number, sent_code.phone_code_hash, self.phone_code)
@@ -982,18 +1019,18 @@ class Client(Methods):
                     print("Password hint: {}".format(await self.get_password_hint()))
 
                     if not self.password:
-                        self.password = await ainput("Enter 2FA password (empty to recover): ", hide=self.hide_password, loop=self.loop)
+                        self.password = await ainput("Enter 2FA password (empty to recover): ", hide=self.hide_password)
 
                     try:
                         if not self.password:
-                            confirm = await ainput("Confirm password recovery (y/N): ", loop=self.loop)
+                            confirm = await ainput("Confirm password recovery (y/N): ")
 
                             if confirm.lower() == "y":
                                 email_pattern = await self.send_recovery_code()
                                 print(f"The recovery code has been sent to {email_pattern}")
 
                                 while True:
-                                    recovery_code = await ainput("Enter recovery code: ", loop=self.loop)
+                                    recovery_code = await ainput("Enter recovery code: ")
 
                                     try:
                                         return await self.recover_password(recovery_code)
@@ -1017,8 +1054,8 @@ class Client(Methods):
             return signed_in
 
         while True:
-            first_name = await ainput("Enter first name: ", loop=self.loop)
-            last_name = await ainput("Enter last name (empty to skip): ", loop=self.loop)
+            first_name = await ainput("Enter first name: ")
+            last_name = await ainput("Enter last name (empty to skip): ")
 
             try:
                 signed_up = await self.sign_up(
@@ -1081,18 +1118,18 @@ class Client(Methods):
                     print("Password hint: {}".format(await self.get_password_hint()))
 
                     if not self.password:
-                        self.password = await ainput("Enter 2FA password (empty to recover): ", hide=self.hide_password, loop=self.loop)
+                        self.password = await ainput("Enter 2FA password (empty to recover): ", hide=self.hide_password)
 
                     try:
                         if not self.password:
-                            confirm = await ainput("Confirm password recovery (y/N): ", loop=self.loop)
+                            confirm = await ainput("Confirm password recovery (y/N): ")
 
                             if confirm.lower() == "y":
                                 email_pattern = await self.send_recovery_code()
                                 print(f"The recovery code has been sent to {email_pattern}")
 
                                 while True:
-                                    recovery_code = await ainput("Enter recovery code: ", loop=self.loop)
+                                    recovery_code = await ainput("Enter recovery code: ")
 
                                     try:
                                         return await self.recover_password(recovery_code)
@@ -1364,7 +1401,7 @@ class Client(Methods):
             return
 
         self._recovering.add(key)
-        utils.run_in_background(self._recover_too_long_state(key, pts), self.loop)
+        utils.run_in_background(self._recover_too_long_state(key, pts))
 
     async def _recover_too_long_state(self, key, pts):
         try:
@@ -1381,6 +1418,7 @@ class Client(Methods):
             self._recovering.discard(key)
 
     async def load_session(self):
+        self._rebuild_loop_bound_state()
         self._state_marks = {}
         await self.storage.open()
 
@@ -1427,13 +1465,13 @@ class Client(Methods):
                 else:
                     while True:
                         try:
-                            value = int(await ainput("Enter the api_id part of the API key: ", loop=self.loop))
+                            value = int(await ainput("Enter the api_id part of the API key: "))
 
                             if value <= 0:
                                 print("Invalid value")
                                 continue
 
-                            confirm = await ainput(f'Is "{value}" correct? (y/N): ', loop=self.loop)
+                            confirm = await ainput(f'Is "{value}" correct? (y/N): ')
 
                             if confirm.lower() == "y":
                                 await self.storage.api_id(value)
@@ -1580,9 +1618,15 @@ class Client(Methods):
             file.truncate(file_size)
 
         try:
-            async for chunk in self.get_file(file_id, file_size, 0, 0, progress, progress_args, _write_file=None if in_memory else file):
-                if in_memory:
-                    file.write(chunk)
+            # closed here and not whenever the generator is collected: a write that
+            # fails mid-download would otherwise keep the transfer slot and its
+            # read-ahead running past the error
+            async with contextlib.aclosing(
+                self.get_file(file_id, file_size, 0, 0, progress, progress_args, _write_file=None if in_memory else file)
+            ) as chunks:
+                async for chunk in chunks:
+                    if in_memory:
+                        file.write(chunk)
         except BaseException as e:
             if not in_memory:
                 file.close()
@@ -1686,7 +1730,7 @@ class Client(Methods):
                     if inspect.iscoroutinefunction(progress):
                         await func()
                     else:
-                        await self.loop.run_in_executor(self.executor, func)
+                        await asyncio.get_running_loop().run_in_executor(self.executor, func)
                 except pyrogram.StopTransmission:
                     raise
                 except Exception as e:
@@ -2107,7 +2151,7 @@ class Client(Methods):
                             chunk = r2.bytes
 
                             # https://core.telegram.org/cdn#decrypting-files
-                            decrypted_chunk = await self.loop.run_in_executor(
+                            decrypted_chunk = await asyncio.get_running_loop().run_in_executor(
                                 self.crypto_executor,
                                 aes.ctr256_decrypt,
                                 chunk,
@@ -2129,7 +2173,7 @@ class Client(Methods):
                                         "h.hash == sha256(cdn_chunk).digest()"
                                     )
 
-                            await self.loop.run_in_executor(self.crypto_executor, _check_all_hashes)
+                            await asyncio.get_running_loop().run_in_executor(self.crypto_executor, _check_all_hashes)
 
                             if _stop_requested:
                                 raise pyrogram.StopTransmission
@@ -2156,7 +2200,7 @@ class Client(Methods):
                                             if inspect.iscoroutinefunction(progress):
                                                 await progress(_sent, _total, *progress_args)
                                             else:
-                                                await self.loop.run_in_executor(
+                                                await asyncio.get_running_loop().run_in_executor(
                                                     self.executor,
                                                     functools.partial(
                                                         progress, _sent, _total, *progress_args
@@ -2261,7 +2305,7 @@ class Client(Methods):
             if cached is not None and cached.auth_key_rejected:
                 for known in (self.media_sessions, self.sessions):
                     if known.get(dc_id) is not None and known[dc_id].auth_key == cached.auth_key:
-                        utils.run_in_background(known.pop(dc_id).stop(), self.loop)
+                        utils.run_in_background(known.pop(dc_id).stop())
 
         if not temporary and sessions.get(dc_id):
             sessions[dc_id].last_used = time.monotonic()
@@ -2403,7 +2447,7 @@ class Client(Methods):
                 else:
                     # dropping it here puts it out of the reaper's reach, and its
                     # socket, ping task and receive task outlive the client
-                    utils.run_in_background(session.stop(), self.loop)
+                    utils.run_in_background(session.stop())
 
             needed = n - len(pool)
             if needed > 0:

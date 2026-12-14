@@ -28,6 +28,7 @@ class TokenBucket:
         self._tokens = float(self._burst)
         self._last_refill = time.monotonic()
         self._lock = asyncio.Lock()
+        self._lock_loop: Optional[asyncio.AbstractEventLoop] = None
         self._total_taken = 0
 
     @property
@@ -70,7 +71,7 @@ class TokenBucket:
         # makes that wait microseconds long - a spin, under exactly the load the
         # limiter exists for. asyncio.Lock hands the lock over in order, so this
         # is also what makes admission first-come-first-served.
-        async with self._lock:
+        async with self._loop_lock():
             while True:
                 self._refill()
 
@@ -80,6 +81,21 @@ class TokenBucket:
                     return
 
                 await asyncio.sleep((tokens - self._tokens) / max(self._rate, 0.0001))
+
+    def _loop_lock(self) -> asyncio.Lock:
+        """The lock, made anew when the bucket is first used on another loop.
+
+        A lock binds to the first loop that waits on it, and a client keeps its
+        limiter across ``asyncio.run`` calls; the tokens carry over, the lock
+        cannot.
+        """
+        loop = asyncio.get_running_loop()
+
+        if loop is not self._lock_loop:
+            self._lock_loop = loop
+            self._lock = asyncio.Lock()
+
+        return self._lock
 
     def congestion(self) -> float:
         if self._burst <= 0:

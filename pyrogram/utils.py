@@ -933,6 +933,25 @@ def run_in_background(coro, loop: Optional[asyncio.AbstractEventLoop] = None) ->
     return task
 
 
+def left_on_another_loop(task: "asyncio.Task") -> bool:
+    """Tell whether *task* belongs to a loop other than the running one.
+
+    ``asyncio.run`` cancels every task it leaves behind before it closes its loop,
+    so a client stopped on a later loop finds its workers already finished, and
+    awaiting one only re-raises that cancellation. A task whose loop is still
+    open is cancelled there; it cannot be awaited from here either way.
+    """
+    loop = task.get_loop()
+
+    if loop is asyncio.get_running_loop():
+        return False
+
+    if not task.done() and not loop.is_closed():
+        loop.call_soon_threadsafe(task.cancel)
+
+    return True
+
+
 async def write_edit_reply_markup(
     client: "pyrogram.Client",
     *,
