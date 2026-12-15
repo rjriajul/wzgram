@@ -1393,6 +1393,7 @@ def test_a_download_over_the_cap_is_refused(monkeypatch):
 
 class FakeSession:
     MAX_RETRIES = 10
+    auth_key_rejected = False
 
     def __init__(self, *args, **kwargs):
         self.auth_key = args[2]
@@ -2076,6 +2077,28 @@ async def test_widget_data_methods_hit_the_right_rpcs():
 async def test_edit_message_widget_data_needs_a_message():
     with pytest.raises(ValueError):
         await pyrogram.Client.edit_message_widget_data(FakeClient(), chat_id=5)
+
+
+async def test_a_session_whose_key_was_refused_is_replaced_with_a_new_key():
+    client = TerminateSessionsFakeClient()
+    client.loop = asyncio.get_running_loop()
+    media = await client.get_session(4, is_media=True)
+    main = client.sessions[4]
+    media.auth_key_rejected = True
+
+    fresh = await client.get_session(4, is_media=True)
+    await asyncio.sleep(0)
+
+    assert fresh is not media and client.sessions[4] is not main
+    assert media.stopped and main.stopped
+
+
+async def test_a_healthy_session_is_handed_out_again():
+    client = TerminateSessionsFakeClient()
+    media = await client.get_session(4, is_media=True)
+
+    assert await client.get_session(4, is_media=True) is media
+
 
 class _UnpinClient:
     unpin_chat_message = pyrogram.Client.unpin_chat_message

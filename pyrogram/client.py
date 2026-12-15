@@ -2159,6 +2159,12 @@ class Client(Methods):
 
         sessions = self.media_sessions if is_media else self.sessions
 
+        for cached in (self.media_sessions.get(dc_id), self.sessions.get(dc_id)):
+            if cached is not None and cached.auth_key_rejected:
+                for known in (self.media_sessions, self.sessions):
+                    if known.get(dc_id) is not None and known[dc_id].auth_key == cached.auth_key:
+                        utils.run_in_background(known.pop(dc_id).stop(), self.loop)
+
         if not temporary and sessions.get(dc_id):
             sessions[dc_id].last_used = time.monotonic()
             return sessions[dc_id]
@@ -2291,7 +2297,7 @@ class Client(Methods):
             pool = []
 
             for session in self.media_session_pools.get(dc_id, []):
-                if session.is_started.is_set() or session.is_restarting:
+                if not session.auth_key_rejected and (session.is_started.is_set() or session.is_restarting):
                     session.last_used = time.monotonic()
                     pool.append(session)
                 else:

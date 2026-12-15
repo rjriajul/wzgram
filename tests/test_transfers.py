@@ -708,6 +708,7 @@ def test_get_file_connects_to_the_redirected_dc():
 
 
 class MediaPoolFakeSession:
+    auth_key_rejected = False
     auth_key = b"k"
     server_address = "127.0.0.1"
     port = 443
@@ -880,6 +881,7 @@ async def test_pool_survives_a_lease_but_the_demand_does_not(monkeypatch):
 
 class MediaSessionPoolFakeSession:
     MAX_RETRIES = 10
+    auth_key_rejected = False
 
     def __init__(self, *args, **kwargs):
         self.auth_key = args[2]

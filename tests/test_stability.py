@@ -2525,3 +2525,40 @@ async def test_a_cancelled_start_still_disconnects():
         await client.start()
 
     assert client.disconnected
+
+
+class _RejectingConnection:
+    def __init__(self, packets):
+        self.packets = list(packets)
+
+    async def recv(self):
+        return self.packets.pop(0)
+
+
+async def _receive(session, packet):
+    session.connection = _RejectingConnection([packet])
+    session.is_started.clear()
+    await session.recv_worker()
+
+
+async def test_a_session_counts_the_times_its_key_is_refused():
+    session = make_session()
+    refused = (-404).to_bytes(4, "little", signed=True)
+
+    for _ in range(Session.KEY_REJECTIONS - 1):
+        await _receive(session, refused)
+
+    assert not session.auth_key_rejected
+
+    await _receive(session, refused)
+
+    assert session.auth_key_rejected
+
+
+async def test_a_flood_on_the_transport_is_not_a_refused_key():
+    session = make_session()
+
+    for _ in range(Session.KEY_REJECTIONS):
+        await _receive(session, (-429).to_bytes(4, "little", signed=True))
+
+    assert not session.auth_key_rejected
