@@ -2099,7 +2099,16 @@ class Message(Object, Update):
             parsed_message.reply_to_checklist_task_id = message.reply_to.todo_item_id
             parsed_message.reply_to_poll_option_id = message.reply_to.poll_option.decode("utf-8") if message.reply_to.poll_option is not None else None
 
-            if replies:
+            if raw_reply_to_message is not None:  # For business bots only
+                parsed_message.reply_to_message = await types.Message._parse(
+                    client,
+                    raw_reply_to_message,
+                    users,
+                    chats,
+                    business_connection_id=business_connection_id,
+                    replies=0
+                )
+            elif replies:
                 if message.reply_to.reply_to_peer_id:
                     key = (utils.get_peer_id(message.reply_to.reply_to_peer_id), message.reply_to.reply_to_msg_id)
                     reply_to_params = {"chat_id": key[0], 'message_ids': key[1]}
@@ -2112,16 +2121,7 @@ class Message(Object, Update):
 
                 parsed_message.reply_to_message = _without_reply(client.message_cache[key])
 
-                if raw_reply_to_message: # For business bots only
-                    parsed_message.reply_to_message = await types.Message._parse(
-                        client,
-                        raw_reply_to_message,
-                        users,
-                        chats,
-                        business_connection_id=business_connection_id,
-                        replies=0
-                    )
-                elif client.fetch_replies and not parsed_message.reply_to_message:
+                if client.fetch_replies and not parsed_message.reply_to_message:
                     with contextlib.suppress(ChannelPrivate, ChannelInvalid, MessageIdsEmpty):
                         parsed_message.reply_to_message = await client.get_messages(
                             replies=replies - 1,

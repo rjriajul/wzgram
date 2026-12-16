@@ -2247,3 +2247,124 @@ def no_text_types(monkeypatch):
         return {"message": text or "", "entities": None}
 
     monkeypatch.setattr(pyrogram.utils, "parse_text_entities", parse_text_entities)
+
+
+def _parse_client() -> "pyrogram.Client":
+    return pyrogram.Client(
+        "test",
+        api_id=1,
+        api_hash="0" * 32,
+        in_memory=True,
+    )
+
+
+def _wire(obj):
+    from pyrogram.raw.core import TLObject
+
+    return TLObject.read(BytesIO(obj.write()))
+
+
+def test_an_ephemeral_message_without_a_peer_takes_its_chat_from_the_sender() -> None:
+    sender = _wire(raw.types.User(id=777000, first_name="Sender", access_hash=0))
+    message = raw.types.EphemeralMessage(
+        id=1,
+        from_id=raw.types.PeerUser(user_id=777000),
+        receiver_id=1,
+        date=0,
+        message="hi",
+    )
+
+    chat = types.Chat._parse(_parse_client(), message, {777000: sender}, {}, is_chat=True)
+
+    assert chat is not None
+    assert (chat.id, chat.type) == (777000, enums.ChatType.PRIVATE)
+
+
+def test_a_sender_of_another_peer_kind_than_the_chat_is_looked_up_as_its_own_kind() -> None:
+    channel = _wire(raw.types.Channel(
+        id=2,
+        title="Sender channel",
+        photo=raw.types.ChatPhotoEmpty(),
+        date=0,
+        access_hash=0,
+    ))
+    message = raw.types.Message(
+        id=1,
+        peer_id=raw.types.PeerChat(chat_id=1),
+        from_id=raw.types.PeerChannel(channel_id=2),
+        date=0,
+        message="hi",
+    )
+
+    chat = types.Chat._parse(_parse_client(), message, {}, {2: channel}, is_chat=False)
+
+    assert chat is not None
+    assert (chat.id, chat.type) == (-1000000000002, enums.ChatType.CHANNEL)
+
+
+def test_the_chat_of_a_group_message_is_still_the_group() -> None:
+    group = _wire(raw.types.Chat(id=1, title="Group", photo=raw.types.ChatPhotoEmpty(), participants_count=2, date=0, version=1))
+    user = _wire(raw.types.User(id=5, first_name="U", access_hash=0))
+    message = raw.types.Message(
+        id=1,
+        peer_id=raw.types.PeerChat(chat_id=1),
+        from_id=raw.types.PeerUser(user_id=5),
+        date=0,
+        message="hi",
+    )
+
+    client = _parse_client()
+    chat = types.Chat._parse(client, message, {5: user}, {1: group}, is_chat=True)
+    sender = types.Chat._parse(client, message, {5: user}, {1: group}, is_chat=False)
+
+    assert (chat.id, chat.type) == (-1, enums.ChatType.GROUP)
+    assert (sender.id, sender.type) == (5, enums.ChatType.PRIVATE)
+
+
+def _business_messages():
+    user = _wire(raw.types.User(id=5, first_name="U", access_hash=0))
+    replied = _wire(raw.types.Message(id=4, peer_id=raw.types.PeerUser(user_id=5), date=0, message="first"))
+    message = _wire(raw.types.Message(
+        id=5,
+        peer_id=raw.types.PeerUser(user_id=5),
+        date=0,
+        message="second",
+        reply_to=raw.types.MessageReplyHeader(reply_to_msg_id=4),
+    ))
+    return {5: user}, replied, message
+
+
+async def test_a_business_reply_is_parsed_when_replies_are_not_fetched() -> None:
+    users, replied, message = _business_messages()
+
+    parsed = await types.Message._parse(
+        _parse_client(), message, users, {}, replies=0,
+        business_connection_id="conn", raw_reply_to_message=replied,
+    )
+
+    assert parsed.reply_to_message_id == 4
+    assert parsed.reply_to_message is not None
+    assert parsed.reply_to_message.id == 4
+    assert parsed.reply_to_message.text == "first"
+
+
+async def test_a_reply_is_not_parsed_when_replies_are_not_fetched_and_none_is_given() -> None:
+    users, _, message = _business_messages()
+
+    parsed = await types.Message._parse(_parse_client(), message, users, {}, replies=0)
+
+    assert parsed.reply_to_message_id == 4
+    assert parsed.reply_to_message is None
+
+
+def test_message_origin_import_takes_its_documented_type() -> None:
+    origin = types.MessageOriginImport(type=enums.MessageOriginType.USER)
+
+    assert origin.type is enums.MessageOriginType.USER
+
+
+def test_message_origin_import_defaults_type_to_import() -> None:
+    origin = types.MessageOriginImport(sender_user_name="Alice")
+
+    assert origin.type is enums.MessageOriginType.IMPORT
+    assert origin.sender_user_name == "Alice"
