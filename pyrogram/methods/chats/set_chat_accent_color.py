@@ -75,7 +75,7 @@ class SetChatAccentColor:
                     ) if has_color else None
                 )
             )
-        elif isinstance(peer, raw.types.InputPeerChannel):
+        elif isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
             r = await self.invoke(
                 raw.functions.channels.UpdateColor(
                     channel=peer,

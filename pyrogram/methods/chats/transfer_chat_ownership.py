@@ -60,7 +60,7 @@ class TransferChatOwnership:
         peer_chat = await self.resolve_peer(chat_id)
         peer_user = await self.resolve_peer(user_id)
 
-        if not isinstance(peer_chat, raw.types.InputPeerChannel):
+        if not isinstance(peer_chat, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
             raise ValueError("The chat_id must belong to a supergroup or a channel")
 
         if not isinstance(

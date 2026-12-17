@@ -47,7 +47,7 @@ class GetSimilarChannels:
         """
         chat = await self.resolve_peer(chat_id)
 
-        if isinstance(chat, raw.types.InputPeerChannel):
+        if isinstance(chat, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
             r = await self.invoke(
                 raw.functions.channels.GetChannelRecommendations(
                     channel=chat

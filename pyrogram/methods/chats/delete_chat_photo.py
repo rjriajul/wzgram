@@ -57,7 +57,7 @@ class DeleteChatPhoto:
                     photo=raw.types.InputChatPhotoEmpty()
                 )
             )
-        elif isinstance(peer, raw.types.InputPeerChannel):
+        elif isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
             await self.invoke(
                 raw.functions.channels.EditPhoto(
                     channel=peer,

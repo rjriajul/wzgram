@@ -78,17 +78,12 @@ class GetPinnedStories:
             users = {i.id: i for i in r.users}
             chats = {i.id: i for i in r.chats}
 
-            if isinstance(peer, raw.types.InputPeerChannel):
+            if isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
                 peer_id = utils.get_raw_peer_id(peer)
                 if peer_id not in chats:
                     channel = await self.invoke(
                         raw.functions.channels.GetChannels(
-                            id=[
-                                raw.types.InputChannel(
-                                    channel_id=peer.channel_id,
-                                    access_hash=peer.access_hash
-                                )
-                            ]
+                            id=[utils.input_peer_to_input_channel(peer)]
                         )
                     )
                     chats.update({peer_id: channel.chats[0]})

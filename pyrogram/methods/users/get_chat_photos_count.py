@@ -49,7 +49,7 @@ class GetChatPhotosCount:
 
         peer_id = await self.resolve_peer(chat_id)
 
-        if isinstance(peer_id, (raw.types.InputPeerChannel, raw.types.InputPeerChat)):
+        if isinstance(peer_id, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage, raw.types.InputPeerChat)):
             if self.me.is_bot:
                 if isinstance(peer_id, raw.types.InputPeerChat):
                     r = await self.invoke(raw.functions.messages.GetFullChat(chat_id=peer_id.chat_id))

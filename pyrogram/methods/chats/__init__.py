@@ -87,6 +87,7 @@ from .mark_chat_unread import MarkChatUnread
 from .pin_chat_message import PinChatMessage
 from .promote_chat_member import PromoteChatMember
 from .restrict_chat_member import RestrictChatMember
+from .reorder_active_usernames import ReorderActiveUsernames
 from .restrict_sponsored_messages import RestrictSponsoredMessages
 from .set_administrator_title import SetAdministratorTitle
 from .set_chat_description import SetChatDescription
@@ -187,6 +188,7 @@ class Chats(
     PinChatMessage,
     PromoteChatMember,
     RestrictChatMember,
+    ReorderActiveUsernames,
     RestrictSponsoredMessages,
     SetAdministratorTitle,
     SetChatDescription,

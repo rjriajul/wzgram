@@ -67,13 +67,13 @@ class SetChatDiscussionGroup:
         if chat_id is not None:
             broadcast = await self.resolve_peer(chat_id)
 
-            if not isinstance(broadcast, raw.types.InputPeerChannel):
+            if not isinstance(broadcast, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
                 raise ValueError(f'The chat_id "{chat_id}" does not belong to a channel')
 
         if discussion_chat_id is not None:
             group = await self.resolve_peer(discussion_chat_id)
 
-            if not isinstance(group, raw.types.InputPeerChannel):
+            if not isinstance(group, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
                 raise ValueError(
                     f'The discussion_chat_id "{discussion_chat_id}" does not belong to a supergroup'
                 )

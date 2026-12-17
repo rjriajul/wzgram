@@ -132,6 +132,7 @@ class InputMediaVideo(InputMedia):
         progress: Optional[Callable] = None,
         progress_args: tuple = (),
         ttl_seconds: Optional[int] = None,
+        mime_type: Optional[str] = None,
         **kwargs
     ) -> "raw.base.InputMedia":
         if chat_id is None:
@@ -143,14 +144,16 @@ class InputMediaVideo(InputMedia):
 
         if self.video_cover is not None:
             if (
-                isinstance(self.video_cover, io.BytesIO)
+                isinstance(self.video_cover, io.IOBase)
                 or pathlib.Path(self.video_cover).is_file()
             ):
                 uploaded_media = await client.invoke(
                     raw.functions.messages.UploadMedia(
                         peer=peer,
                         media=raw.types.InputMediaUploadedPhoto(
-                            file=await client.save_file(self.video_cover)
+                            file=await client.save_file(
+                                self.video_cover, progress=progress, progress_args=progress_args
+                            )
                         ),
                     )
                 )
@@ -177,17 +180,19 @@ class InputMediaVideo(InputMedia):
                     self.video_cover, FileType.PHOTO
                 ).id
 
-        if isinstance(self.media, io.BytesIO) or pathlib.Path(self.media).is_file():
+        if isinstance(self.media, io.IOBase) or pathlib.Path(self.media).is_file():
             uploaded_media = await client.invoke(
                 raw.functions.messages.UploadMedia(
                     peer=peer,
                     media=raw.types.InputMediaUploadedDocument(
-                        mime_type=client.guess_mime_type(self.media) or "video/mp4",
+                        mime_type=mime_type or client.guess_mime_type(self.media) or "video/mp4",
                         file=await client.save_file(
                             self.media, progress=progress, progress_args=progress_args
                         ),
                         spoiler=self.has_spoiler,
-                        thumb=await client.save_file(self.thumb),
+                        thumb=await client.save_file(
+                            self.thumb, progress=progress, progress_args=progress_args
+                        ),
                         video_cover=input_video_cover,
                         video_timestamp=self.video_start_timestamp,
                         nosound_video=self.no_sound,

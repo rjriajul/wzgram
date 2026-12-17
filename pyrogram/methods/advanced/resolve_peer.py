@@ -18,17 +18,67 @@
 
 import logging
 import re
-from typing import Union
+from typing import Optional, Union
 
 import pyrogram
-from pyrogram import raw
+from pyrogram import enums, raw
 from pyrogram import utils
 from pyrogram.errors import BadRequest, PeerIdInvalid
 
 log = logging.getLogger(__name__)
 
+# Chats whose messages name their sender with a from_id that can be resolved
+# through the message itself.
+_FROM_MESSAGE_CHAT_TYPES = (
+    enums.ChatType.GROUP,
+    enums.ChatType.SUPERGROUP,
+    enums.ChatType.FORUM,
+)
+
 
 class ResolvePeer:
+    async def _resolve_peer_from_message_cache(
+        self: "pyrogram.Client",
+        peer_id: int
+    ) -> Optional[Union[raw.types.InputPeerUserFromMessage, raw.types.InputPeerChannelFromMessage]]:
+        """Build an InputPeer for a user or channel without a known access hash
+        from a cached group message it sent, newest message first."""
+        # Snapshot: the awaits below may let new messages into the cache.
+        for key, message in reversed(list(self.message_cache.store.items())):
+            if len(key) != 2 or message is None or message.chat is None:
+                continue
+
+            if message.chat.type not in _FROM_MESSAGE_CHAT_TYPES:
+                continue
+
+            from_id = getattr(message.raw, "from_id", None)
+
+            if not isinstance(from_id, (raw.types.PeerUser, raw.types.PeerChannel)):
+                continue
+
+            if utils.get_peer_id(from_id) != peer_id:
+                continue
+
+            try:
+                chat_peer = await self.storage.get_peer_by_id(message.chat.id)
+            except KeyError:
+                continue
+
+            if isinstance(from_id, raw.types.PeerUser):
+                return raw.types.InputPeerUserFromMessage(
+                    peer=chat_peer,
+                    msg_id=message.id,
+                    user_id=from_id.user_id
+                )
+
+            return raw.types.InputPeerChannelFromMessage(
+                peer=chat_peer,
+                msg_id=message.id,
+                channel_id=from_id.channel_id
+            )
+
+        return None
+
     async def resolve_peer(
         self: "pyrogram.Client",
         peer_id: Union[int, str]
@@ -105,40 +155,56 @@ class ResolvePeer:
 
             peer_type = utils.get_peer_type(peer_id)
 
-            if peer_type == "user":
-                await self.fetch_peers(
+            if peer_type == "secret_chat":
+                raise PeerIdInvalid
+
+            try:
+                if peer_type == "user":
+                    await self.fetch_peers(
+                        await self.invoke(
+                            raw.functions.users.GetUsers(
+                                id=[
+                                    raw.types.InputUser(
+                                        user_id=peer_id,
+                                        access_hash=0
+                                    )
+                                ]
+                            )
+                        )
+                    )
+                elif peer_type == "chat":
                     await self.invoke(
-                        raw.functions.users.GetUsers(
+                        raw.functions.messages.GetChats(
+                            id=[-peer_id]
+                        )
+                    )
+                else:
+                    await self.invoke(
+                        raw.functions.channels.GetChannels(
                             id=[
-                                raw.types.InputUser(
-                                    user_id=peer_id,
+                                raw.types.InputChannel(
+                                    channel_id=utils.get_channel_id(peer_id),
                                     access_hash=0
                                 )
                             ]
                         )
                     )
-                )
-            elif peer_type == "chat":
-                await self.invoke(
-                    raw.functions.messages.GetChats(
-                        id=[-peer_id]
-                    )
-                )
-            elif peer_type == "secret_chat":
-                raise PeerIdInvalid
-            else:
-                await self.invoke(
-                    raw.functions.channels.GetChannels(
-                        id=[
-                            raw.types.InputChannel(
-                                channel_id=utils.get_channel_id(peer_id),
-                                access_hash=0
-                            )
-                        ]
-                    )
-                )
+            except BadRequest:
+                if peer_type in ("user", "channel"):
+                    from_message = await self._resolve_peer_from_message_cache(peer_id)
+
+                    if from_message is not None:
+                        return from_message
+
+                raise
 
             try:
                 return await self.storage.get_peer_by_id(peer_id)
             except KeyError:
+                if peer_type in ("user", "channel"):
+                    from_message = await self._resolve_peer_from_message_cache(peer_id)
+
+                    if from_message is not None:
+                        return from_message
+
                 raise PeerIdInvalid

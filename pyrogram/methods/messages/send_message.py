@@ -309,7 +309,7 @@ class SendMessage:
 
             peer_id = (
                 peer.user_id
-                if isinstance(peer, raw.types.InputPeerUser)
+                if isinstance(peer, (raw.types.InputPeerUser, raw.types.InputPeerUserFromMessage))
                 else -peer.chat_id
             )
 
@@ -325,7 +325,11 @@ class SendMessage:
                 from_user=self.me,
                 chat=types.Chat(
                     id=peer_id,
-                    type=enums.ChatType.PRIVATE if isinstance(peer, raw.types.InputPeerUser) else enums.ChatType.GROUP,
+                    type=(
+                        enums.ChatType.PRIVATE
+                        if isinstance(peer, (raw.types.InputPeerUser, raw.types.InputPeerUserFromMessage))
+                        else enums.ChatType.GROUP
+                    ),
                     client=self
                 ),
                 text=types.Str(plain_text).init(parsed_entities),

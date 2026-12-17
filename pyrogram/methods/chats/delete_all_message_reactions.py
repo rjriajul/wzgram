@@ -56,12 +56,12 @@ class DeleteAllMessageReactions:
         if user_id is not None:
             peer = await self.resolve_peer(user_id)
 
-            if not isinstance(peer, (raw.types.InputPeerUser, raw.types.InputPeerSelf)):
+            if not isinstance(peer, (raw.types.InputPeerUser, raw.types.InputPeerUserFromMessage, raw.types.InputPeerSelf)):
                 return False
         elif actor_chat_id is not None:
             peer = await self.resolve_peer(actor_chat_id)
 
-            if not isinstance(peer, raw.types.InputPeerChannel):
+            if not isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
                 return False
         else:
             raise ValueError("Invalid user_id or actor_chat_id")

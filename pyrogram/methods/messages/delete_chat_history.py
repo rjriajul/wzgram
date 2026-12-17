@@ -77,13 +77,10 @@ class DeleteChatHistory:
         """
         peer = await self.resolve_peer(chat_id)
 
-        if isinstance(peer, raw.types.InputPeerChannel):
+        if isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
             r = await self.invoke(
                 raw.functions.channels.DeleteHistory(
-                    channel=raw.types.InputChannel(
-                        channel_id=peer.channel_id,
-                        access_hash=peer.access_hash
-                    ),
+                    channel=utils.input_peer_to_input_channel(peer),
                     max_id=max_id,
                     for_everyone=revoke
                 )

@@ -58,7 +58,7 @@ class GetCommonChats:
 
         peer = await self.resolve_peer(user_id)
 
-        if isinstance(peer, raw.types.InputPeerUser):
+        if isinstance(peer, (raw.types.InputPeerUser, raw.types.InputPeerUserFromMessage)):
             total = limit or (1 << 31) - 1
             chats = types.List()
             max_id = 0

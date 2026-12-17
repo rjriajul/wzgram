@@ -57,7 +57,7 @@ class GetChatMembersCount:
             )
 
             return r.chats[0].participants_count
-        elif isinstance(peer, raw.types.InputPeerChannel):
+        elif isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
             r = await self.invoke(
                 raw.functions.channels.GetFullChannel(
                     channel=peer

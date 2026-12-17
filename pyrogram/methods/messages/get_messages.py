@@ -99,7 +99,7 @@ class GetMessages:
         if pinned:
             is_iterable = False
 
-            if isinstance(peer, raw.types.InputPeerChannel):
+            if isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
                 ids = [raw.types.InputMessagePinned()]
             else:
                 if isinstance(peer, raw.types.InputPeerChat):
@@ -130,7 +130,7 @@ class GetMessages:
         if replies < 0:
             replies = (1 << 31) - 1
 
-        if isinstance(peer, raw.types.InputPeerChannel):
+        if isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
             rpc = raw.functions.channels.GetMessages(channel=peer, id=ids)
         else:
             rpc = raw.functions.messages.GetMessages(id=ids)

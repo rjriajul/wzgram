@@ -19,7 +19,7 @@
 from typing import List, Optional, Union, TYPE_CHECKING
 
 import pyrogram
-from pyrogram import raw
+from pyrogram import raw, utils
 
 from ..object import Object
 
@@ -113,9 +113,7 @@ class InputRichMessage(Object):
         for user_id in _collect_mentioned_user_ids(self.blocks):
             peer = await client.resolve_peer(user_id)
 
-            self._users.append(
-                raw.types.InputUser(user_id=peer.user_id, access_hash=peer.access_hash)
-            )
+            self._users.append(utils.input_peer_to_input_user(peer))
 
     def write_files(self) -> Optional[List["raw.base.InputRichFile"]]:
         """Return the ``files`` vector html and markdown rich messages carry."""

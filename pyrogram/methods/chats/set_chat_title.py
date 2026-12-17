@@ -65,7 +65,7 @@ class SetChatTitle:
                     title=title
                 )
             )
-        elif isinstance(peer, raw.types.InputPeerChannel):
+        elif isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
             await self.invoke(
                 raw.functions.channels.EditTitle(
                     channel=peer,

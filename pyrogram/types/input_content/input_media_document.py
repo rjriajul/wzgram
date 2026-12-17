@@ -91,6 +91,7 @@ class InputMediaDocument(InputMedia):
         chat_id: Optional[Union[int, str]] = None,
         progress: Optional[Callable] = None,
         progress_args: tuple = (),
+        mime_type: Optional[str] = None,
         **kwargs
     ) -> "raw.base.InputMedia":
         if chat_id is None:
@@ -98,12 +99,12 @@ class InputMediaDocument(InputMedia):
         else:
             peer = await client.resolve_peer(chat_id)
 
-        if isinstance(self.media, io.BytesIO) or pathlib.Path(self.media).is_file():
+        if isinstance(self.media, io.IOBase) or pathlib.Path(self.media).is_file():
             uploaded_media = await client.invoke(
                 raw.functions.messages.UploadMedia(
                     peer=peer,
                     media=raw.types.InputMediaUploadedDocument(
-                        mime_type=client.guess_mime_type(self.media) or "application/zip",
+                        mime_type=mime_type or client.guess_mime_type(self.media) or "application/zip",
                         file=await client.save_file(
                             self.media, progress=progress, progress_args=progress_args
                         ),
@@ -111,7 +112,9 @@ class InputMediaDocument(InputMedia):
                             True if self.disable_content_type_detection is None
                             else self.disable_content_type_detection
                         ),
-                        thumb=await client.save_file(self.thumb),
+                        thumb=await client.save_file(
+                            self.thumb, progress=progress, progress_args=progress_args
+                        ),
                         attributes=[
                             raw.types.DocumentAttributeFilename(
                                 file_name=utils.get_file_name(

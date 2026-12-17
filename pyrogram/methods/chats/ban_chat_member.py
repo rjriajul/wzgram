@@ -82,7 +82,7 @@ class BanChatMember:
         chat_peer = await self.resolve_peer(chat_id)
         user_peer = await self.resolve_peer(user_id)
 
-        if isinstance(chat_peer, raw.types.InputPeerChannel):
+        if isinstance(chat_peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
             r = await self.invoke(
                 raw.functions.channels.EditBanned(
                     channel=chat_peer,

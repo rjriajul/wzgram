@@ -55,7 +55,7 @@ class SetPersonalChannel:
         else:
             peer = await self.resolve_peer(chat_id)
 
-            if not isinstance(peer, raw.types.InputPeerChannel):
+            if not isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
                 return False
 
         return bool(

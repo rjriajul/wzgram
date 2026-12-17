@@ -2,6 +2,7 @@ import asyncio
 import inspect
 import io
 import logging
+import os
 import sys
 from datetime import datetime, timezone
 from io import BytesIO
@@ -15,6 +16,7 @@ import pyrogram
 from pyrogram import enums, raw, types, utils
 from pyrogram.connection.transport.tcp.tcp import TCP
 from pyrogram.filters import create
+from pyrogram.file_id import FileId, FileType, ThumbnailSource
 from pyrogram.methods.auth.terminate import Terminate
 from pyrogram.methods.utilities.stop import Stop
 from pyrogram.session import Session
@@ -2420,3 +2422,755 @@ async def test_ton_staking_is_read_and_prepared():
     assert (client.sent[2].amount, client.sent[2].stake_all) == (0, True)
     assert isinstance(client.sent[3], raw.functions.wallet.Unstake)
     assert (client.sent[3].amount, client.sent[3].withdraw_all) == (0, True)
+
+
+# send_media_group goes through InputMedia*.write() for photos, videos and
+# documents. Every album below is the request the per-type upload code it
+# replaced used to build, field for field.
+class AlbumClient:
+    mimetypes = pyrogram.Client.mimetypes
+    guess_mime_type = pyrogram.Client.guess_mime_type
+
+    def __init__(self):
+        self.sent = []
+        self.saved = []
+        self.parse_mode = enums.ParseMode.DEFAULT
+        self.parser = SimpleNamespace(parse=self._parse)
+
+    @staticmethod
+    async def _parse(text, *args, **kwargs):
+        return {"message": text, "entities": []}
+
+    async def invoke(self, query, *args, **kwargs):
+        self.sent.append(query)
+
+        if isinstance(query, raw.functions.messages.UploadMedia):
+            n = len(self.sent)
+            stored = SimpleNamespace(id=n, access_hash=n * 10, file_reference=b"ref%d" % n)
+
+            return SimpleNamespace(photo=stored, document=stored)
+
+        return raw.types.Updates(updates=[], users=[], chats=[], date=0, seq=0)
+
+    async def resolve_peer(self, peer_id):
+        return PEER
+
+    async def save_file(self, path, progress=None, progress_args=()):
+        if path is None:
+            return None
+
+        self.saved.append((path, progress, progress_args))
+
+        return raw.types.InputFile(id=len(self.saved), parts=1, name="f", md5_checksum="")
+
+    def rnd_id(self):
+        return 1
+
+
+PEER = raw.types.InputPeerUser(user_id=42, access_hash=5)
+
+
+def on_progress(current, total):
+    pass
+
+
+def minted(file_type):
+    thumbnail = {
+        "thumbnail_source": ThumbnailSource.THUMBNAIL,
+        "thumbnail_file_type": FileType.PHOTO,
+        "thumbnail_size": "m",
+        "volume_id": 0,
+        "local_id": 0,
+    } if file_type == FileType.PHOTO else {}
+
+    return FileId(
+        file_type=file_type, dc_id=2, media_id=11, access_hash=22, file_reference=b"fr", **thumbnail
+    ).encode()
+
+
+def stored_photo(n, spoiler=None):
+    return raw.types.InputMediaPhoto(
+        id=raw.types.InputPhoto(id=n, access_hash=n * 10, file_reference=b"ref%d" % n),
+        spoiler=spoiler,
+    )
+
+
+def stored_document(n, **kwargs):
+    return raw.types.InputMediaDocument(
+        id=raw.types.InputDocument(id=n, access_hash=n * 10, file_reference=b"ref%d" % n),
+        **kwargs,
+    )
+
+
+@pytest.fixture
+def album(monkeypatch, no_text):
+    async def parse_messages(client, messages, *args, **kwargs):
+        return []
+
+    monkeypatch.setattr(utils, "parse_messages", parse_messages)
+
+    async def send(media, **kwargs):
+        client = AlbumClient()
+
+        await pyrogram.Client.send_media_group(
+            client, "me", media, progress=on_progress, progress_args=("x",), **kwargs
+        )
+
+        assert isinstance(client.sent[-1], raw.functions.messages.SendMultiMedia)
+
+        return client, client.sent[:-1], [m.media for m in client.sent[-1].multi_media]
+
+    return send
+
+
+async def test_an_album_photo_from_a_path_a_url_and_a_file_id(album, tmp_path):
+    path = tmp_path / "p.jpg"
+    path.write_bytes(b"x")
+    file_id = minted(FileType.PHOTO)
+
+    client, uploads, media = await album([
+        types.InputMediaPhoto(str(path), caption="first", has_spoiler=True),
+        types.InputMediaPhoto("https://example.com/p.jpg", has_spoiler=True),
+        types.InputMediaPhoto(file_id),
+    ])
+
+    assert uploads == [
+        raw.functions.messages.UploadMedia(
+            peer=PEER,
+            media=raw.types.InputMediaUploadedPhoto(
+                file=raw.types.InputFile(id=1, parts=1, name="f", md5_checksum=""), spoiler=True
+            ),
+        ),
+        raw.functions.messages.UploadMedia(
+            peer=PEER,
+            media=raw.types.InputMediaPhotoExternal(url="https://example.com/p.jpg", spoiler=True),
+        ),
+    ]
+    # A URL is uploaded first: an album only takes media Telegram already has.
+    assert media == [
+        stored_photo(1, spoiler=True),
+        stored_photo(2, spoiler=True),
+        utils.get_input_media_from_file_id(file_id, FileType.PHOTO),
+    ]
+    assert client.saved == [(str(path), on_progress, ("x",))]
+    assert client.sent[-1].multi_media[0].message == "first"
+
+
+async def test_an_album_photo_from_an_opened_file_is_uploaded(album, tmp_path):
+    path = tmp_path / "p.jpg"
+    path.write_bytes(b"x")
+
+    with open(path, "rb") as opened:
+        client, uploads, media = await album([types.InputMediaPhoto(opened)])
+
+    assert [type(u.media) for u in uploads] == [raw.types.InputMediaUploadedPhoto]
+    assert media == [stored_photo(1)]
+    assert client.saved[0][0] is opened
+
+
+async def test_an_album_video_keeps_its_cover_thumbnail_and_flags(album, tmp_path):
+    video, thumb, cover = tmp_path / "v.mp4", tmp_path / "t.jpg", tmp_path / "c.jpg"
+
+    for path in (video, thumb, cover):
+        path.write_bytes(b"x")
+
+    client, uploads, media = await album([
+        types.InputMediaVideo(
+            str(video), thumb=str(thumb), video_cover=str(cover), video_start_timestamp=4,
+            width=1, height=2, duration=3, supports_streaming=True, has_spoiler=True, no_sound=True,
+        )
+    ])
+
+    cover_photo = raw.types.InputPhoto(id=1, access_hash=10, file_reference=b"ref1")
+
+    assert uploads == [
+        raw.functions.messages.UploadMedia(
+            peer=PEER,
+            media=raw.types.InputMediaUploadedPhoto(
+                file=raw.types.InputFile(id=1, parts=1, name="f", md5_checksum="")
+            ),
+        ),
+        raw.functions.messages.UploadMedia(
+            peer=PEER,
+            media=raw.types.InputMediaUploadedDocument(
+                file=raw.types.InputFile(id=2, parts=1, name="f", md5_checksum=""),
+                thumb=raw.types.InputFile(id=3, parts=1, name="f", md5_checksum=""),
+                mime_type="video/mp4",
+                spoiler=True,
+                nosound_video=True,
+                video_cover=cover_photo,
+                video_timestamp=4,
+                attributes=[
+                    raw.types.DocumentAttributeVideo(supports_streaming=True, duration=3, w=1, h=2),
+                    raw.types.DocumentAttributeFilename(file_name="v.mp4"),
+                ],
+            ),
+        ),
+    ]
+    assert media == [stored_document(2, spoiler=True, video_cover=cover_photo, video_timestamp=4)]
+    # The cover and the thumbnail report to the same progress callback as the video.
+    assert client.saved == [
+        (str(cover), on_progress, ("x",)),
+        (str(video), on_progress, ("x",)),
+        (str(thumb), on_progress, ("x",)),
+    ]
+
+
+async def test_an_album_video_from_a_url_is_uploaded_first(album):
+    cover_id = minted(FileType.PHOTO)
+    cover = utils.get_input_media_from_file_id(cover_id, FileType.PHOTO).id
+
+    client, uploads, media = await album([
+        types.InputMediaVideo(
+            "https://example.com/v.mp4", has_spoiler=True, video_cover=cover_id, video_start_timestamp=9
+        ),
+        types.InputMediaVideo(minted(FileType.VIDEO)),
+    ])
+
+    assert uploads == [
+        raw.functions.messages.UploadMedia(
+            peer=PEER,
+            media=raw.types.InputMediaDocumentExternal(
+                url="https://example.com/v.mp4", spoiler=True, video_cover=cover, video_timestamp=9
+            ),
+        ),
+    ]
+    assert media == [
+        stored_document(1, spoiler=True, video_cover=cover, video_timestamp=9),
+        utils.get_input_media_from_file_id(minted(FileType.VIDEO), FileType.VIDEO),
+    ]
+
+
+async def test_an_album_file_object_takes_its_mime_type_from_its_file_name(album):
+    client, uploads, media = await album([
+        types.InputMediaVideo(BytesIO(b"x"), file_name="clip.webm"),
+        types.InputMediaVideo(BytesIO(b"x")),
+        types.InputMediaDocument(BytesIO(b"x"), file_name="report.pdf"),
+        types.InputMediaDocument(BytesIO(b"x")),
+    ])
+
+    assert [(u.media.mime_type, u.media.attributes[-1].file_name) for u in uploads] == [
+        ("video/webm", "clip.webm"),
+        ("video/mp4", "video.mp4"),
+        ("application/pdf", "report.pdf"),
+        ("application/zip", "file.zip"),
+    ]
+    assert media == [stored_document(1), stored_document(2), stored_document(3), stored_document(4)]
+
+
+async def test_an_album_document_from_a_path_a_url_and_a_file_id(album, tmp_path):
+    path, thumb = tmp_path / "d.pdf", tmp_path / "t.jpg"
+    path.write_bytes(b"x")
+    thumb.write_bytes(b"x")
+    file_id = minted(FileType.DOCUMENT)
+
+    client, uploads, media = await album([
+        types.InputMediaDocument(str(path), thumb=str(thumb)),
+        types.InputMediaDocument(str(path), file_name="notes.txt", disable_content_type_detection=False),
+        types.InputMediaDocument("https://example.com/d.pdf"),
+        types.InputMediaDocument(file_id),
+    ])
+
+    assert uploads == [
+        raw.functions.messages.UploadMedia(
+            peer=PEER,
+            media=raw.types.InputMediaUploadedDocument(
+                file=raw.types.InputFile(id=1, parts=1, name="f", md5_checksum=""),
+                thumb=raw.types.InputFile(id=2, parts=1, name="f", md5_checksum=""),
+                mime_type="application/pdf",
+                force_file=True,
+                attributes=[raw.types.DocumentAttributeFilename(file_name="d.pdf")],
+            ),
+        ),
+        raw.functions.messages.UploadMedia(
+            peer=PEER,
+            media=raw.types.InputMediaUploadedDocument(
+                file=raw.types.InputFile(id=3, parts=1, name="f", md5_checksum=""),
+                mime_type="application/pdf",
+                force_file=False,
+                attributes=[raw.types.DocumentAttributeFilename(file_name="notes.txt")],
+            ),
+        ),
+        raw.functions.messages.UploadMedia(
+            peer=PEER,
+            media=raw.types.InputMediaDocumentExternal(url="https://example.com/d.pdf"),
+        ),
+    ]
+    assert media == [
+        stored_document(1),
+        stored_document(2),
+        stored_document(3),
+        utils.get_input_media_from_file_id(file_id, FileType.DOCUMENT),
+    ]
+
+
+async def test_an_ogg_in_an_album_stays_an_audio_file(album, tmp_path):
+    path = tmp_path / "s.ogg"
+    path.write_bytes(b"x")
+
+    client, uploads, media = await album([types.InputMediaAudio(str(path), title="t")])
+
+    uploaded = uploads[0].media
+
+    assert uploaded.mime_type == "audio/ogg"
+    assert isinstance(uploaded.attributes[0], raw.types.DocumentAttributeAudio)
+    assert uploaded.attributes[0].voice is None
+    assert media == [stored_document(1)]
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        lambda missing: types.InputMediaPhoto(missing),
+        lambda missing: types.InputMediaVideo(missing),
+        lambda missing: types.InputMediaDocument(missing),
+        lambda missing: types.InputMediaVideo(minted(FileType.VIDEO), video_cover=missing),
+    ],
+    ids=["photo", "video", "document", "video cover"],
+)
+async def test_a_missing_file_in_an_album_fails_as_it_always_did(item, no_text, tmp_path):
+    class Opening(AlbumClient):
+        async def save_file(self, path, progress=None, progress_args=()):
+            if isinstance(path, (str, os.PathLike)):
+                open(path, "rb").close()  # where the real save_file fails
+
+            return await super().save_file(path, progress, progress_args)
+
+    missing = tmp_path / "missing.jpg"
+
+    # A path object was always uploaded, so it fails as a missing file.
+    with pytest.raises(FileNotFoundError):
+        await pyrogram.Client.send_media_group(Opening(), "me", [item(missing)])
+
+    # A str that names no file was always read as a file id.
+    with pytest.raises(ValueError, match="does not represent an existing local file"):
+        await pyrogram.Client.send_media_group(Opening(), "me", [item(str(missing))])
+
+
+async def test_an_unsupported_album_item_is_refused(album):
+    with pytest.raises(ValueError):
+        await album([types.InputMediaAnimation("https://example.com/a.gif")])
+
+
+# InputMedia*.write() is shared with polls and rich messages, which call it
+# without a progress callback: what they send must not move.
+async def test_poll_media_keeps_its_url_and_its_upload():
+    client = AlbumClient()
+
+    from pyrogram.methods.messages.send_poll import SendPoll
+
+    await SendPoll.send_poll(
+        client,
+        chat_id=1,
+        question="Q?",
+        options=[
+            types.InputPollOption(
+                text="a", media=types.InputMediaPhoto("https://example.com/a.jpg")
+            ),
+            "b",
+        ],
+        type=enums.PollType.QUIZ,
+        correct_option_id=0,
+        explanation="because",
+        explanation_media=types.InputMediaVideo(minted(FileType.VIDEO), has_spoiler=True),
+        description=types.FormattedText(text="d", entities=[]),
+        description_media=types.InputMediaDocument("https://example.com/d.pdf"),
+    )
+
+    poll = client.sent[-1].media
+
+    assert poll.poll.answers[0].media == raw.types.InputMediaPhotoExternal(url="https://example.com/a.jpg")
+    assert poll.solution_media == utils.get_input_media_from_file_id(
+        minted(FileType.VIDEO), FileType.VIDEO, has_spoiler=True
+    )
+    assert poll.attached_media == raw.types.InputMediaDocumentExternal(url="https://example.com/d.pdf")
+    assert len(client.sent) == 1
+
+
+async def test_poll_media_from_a_path_uploads_without_progress(tmp_path):
+    video, thumb = tmp_path / "v.mp4", tmp_path / "t.jpg"
+    video.write_bytes(b"x")
+    thumb.write_bytes(b"x")
+    client = AlbumClient()
+
+    written = await types.InputMediaVideo(str(video), thumb=str(thumb), file_name="n.webm").write(
+        client=client, chat_id=1
+    )
+
+    assert client.sent[0].media.mime_type == "video/mp4"
+    assert client.sent[0].media.attributes[-1].file_name == "n.webm"
+    assert client.saved == [(str(video), None, ()), (str(thumb), None, ())]
+    assert written == stored_document(1)
+
+
+async def test_poll_option_media_from_an_opened_file_is_uploaded(tmp_path):
+    path = tmp_path / "p.jpg"
+    path.write_bytes(b"x")
+    client = AlbumClient()
+
+    with open(path, "rb") as opened:
+        option = await types.InputPollOption(text="a", media=types.InputMediaPhoto(opened)).write(client)
+
+    assert isinstance(client.sent[0].media, raw.types.InputMediaUploadedPhoto)
+    assert option.media == stored_photo(1)
+
+
+async def test_a_rich_block_photo_still_uploads_a_url_itself():
+    client = AlbumClient()
+
+    written = await utils.build_input_rich_message(
+        client,
+        types.InputRichMessage(
+            blocks=[types.InputRichBlockPhoto(photo=types.InputMediaPhoto("https://example.com/p.jpg"))]
+        ),
+    )
+
+    assert client.sent == [
+        raw.functions.messages.UploadMedia(
+            peer=raw.types.InputPeerSelf(),
+            media=raw.types.InputMediaPhotoExternal(url="https://example.com/p.jpg"),
+        )
+    ]
+    assert written.blocks[0].photo_id == 1
+
+
+# resolve_peer: a user or channel seen only as a min peer (no access hash) in a
+# group can still be reached through a cached message it sent there.
+GROUP_ID = utils.get_channel_id(500)
+GROUP_PEER = raw.types.InputPeerChannel(channel_id=500, access_hash=99)
+USER_ID = 777
+CHANNEL_ID = utils.get_channel_id(900)
+
+
+def cached(msg_id, sender_user=None, sender_channel=None, chat_type=enums.ChatType.SUPERGROUP, chat_id=GROUP_ID):
+    if sender_user is not None:
+        from_id = raw.types.PeerUser(user_id=sender_user)
+    else:
+        from_id = raw.types.PeerChannel(channel_id=utils.get_raw_peer_id(sender_channel))
+
+    return SimpleNamespace(
+        id=msg_id,
+        chat=SimpleNamespace(id=chat_id, type=chat_type),
+        from_user=SimpleNamespace(id=sender_user) if sender_user is not None else None,
+        sender_chat=SimpleNamespace(id=sender_channel) if sender_channel is not None else None,
+        raw=SimpleNamespace(from_id=from_id),
+    )
+
+
+class ResolvingClient:
+    is_connected = True
+    CHANNEL_MESSAGE_LINK_RE = pyrogram.Client.CHANNEL_MESSAGE_LINK_RE
+    _resolve_peer_from_message_cache = pyrogram.Client._resolve_peer_from_message_cache
+
+    def __init__(self, stored=None, fetched=None, error=None, messages=()):
+        from pyrogram.client import Cache
+
+        self.stored = dict(stored or {GROUP_ID: GROUP_PEER})
+        self.fetched = fetched or {}
+        self.error = error
+        self.sent = []
+        self.message_cache = Cache(100)
+
+        for message in messages:
+            self.message_cache[(message.chat.id, message.id)] = message
+
+        self.storage = SimpleNamespace(get_peer_by_id=self._get_peer_by_id)
+
+    async def _get_peer_by_id(self, peer_id):
+        return self.stored[peer_id]
+
+    async def invoke(self, query, *args, **kwargs):
+        self.sent.append(query)
+
+        if self.error is not None:
+            raise self.error
+
+        self.stored.update(self.fetched)
+
+        return []
+
+    async def fetch_peers(self, peers):
+        return False
+
+
+async def resolve(client, peer_id):
+    return await pyrogram.Client.resolve_peer(client, peer_id)
+
+
+async def test_a_min_user_resolves_through_the_newest_message_it_sent():
+    client = ResolvingClient(messages=[cached(10, sender_user=USER_ID), cached(11, sender_user=USER_ID)])
+
+    assert await resolve(client, USER_ID) == raw.types.InputPeerUserFromMessage(
+        peer=GROUP_PEER, msg_id=11, user_id=USER_ID
+    )
+    assert isinstance(client.sent[0], raw.functions.users.GetUsers), "the network is still asked first"
+
+
+async def test_a_channel_the_server_refuses_resolves_through_its_post():
+    from pyrogram.errors import ChannelInvalid
+
+    client = ResolvingClient(
+        error=ChannelInvalid(), messages=[cached(12, sender_channel=CHANNEL_ID)]
+    )
+
+    assert await resolve(client, CHANNEL_ID) == raw.types.InputPeerChannelFromMessage(
+        peer=GROUP_PEER, msg_id=12, channel_id=900
+    )
+
+
+async def test_a_known_peer_never_comes_from_the_cache():
+    stored = raw.types.InputPeerUser(user_id=USER_ID, access_hash=1)
+    messages = [cached(10, sender_user=USER_ID)]
+
+    known = ResolvingClient(stored={GROUP_ID: GROUP_PEER, USER_ID: stored}, messages=messages)
+    fetched = ResolvingClient(fetched={USER_ID: stored}, messages=messages)
+
+    assert await resolve(known, USER_ID) is stored
+    assert known.sent == []
+    assert await resolve(fetched, USER_ID) is stored
+
+
+async def test_without_a_usable_message_the_old_errors_stay():
+    from pyrogram.errors import ChannelInvalid, PeerIdInvalid
+
+    unusable = [
+        cached(1, sender_user=USER_ID, chat_type=enums.ChatType.PRIVATE, chat_id=USER_ID),
+        cached(2, sender_user=USER_ID, chat_id=utils.get_channel_id(501)),  # chat not stored
+        cached(3, sender_user=USER_ID + 1),
+    ]
+    client = ResolvingClient(messages=unusable)
+    client.message_cache[(GROUP_ID, "ephemeral", 4)] = cached(4, sender_user=USER_ID)
+
+    with pytest.raises(PeerIdInvalid):
+        await resolve(client, USER_ID)
+
+    with pytest.raises(ChannelInvalid):
+        await resolve(ResolvingClient(error=ChannelInvalid()), CHANNEL_ID)
+
+
+async def test_a_basic_group_is_not_looked_up_in_the_cache():
+    from pyrogram.errors import PeerIdInvalid
+
+    client = ResolvingClient(messages=[cached(1, sender_channel=-123)])
+
+    with pytest.raises(PeerIdInvalid):
+        await resolve(client, -123)
+
+
+# reorder_active_usernames picks the request by whose usernames they are.
+@pytest.mark.parametrize(
+    "peer,request_type",
+    [
+        (raw.types.InputPeerSelf(), raw.functions.account.ReorderUsernames),
+        (raw.types.InputPeerUser(user_id=1, access_hash=0), raw.functions.account.ReorderUsernames),
+        (raw.types.InputPeerUser(user_id=2, access_hash=3), raw.functions.bots.ReorderUsernames),
+        (raw.types.InputPeerChannel(channel_id=4, access_hash=5), raw.functions.channels.ReorderUsernames),
+    ],
+)
+async def test_active_usernames_are_reordered_where_they_belong(peer, request_type):
+    client = NewClientMethodsFakeClient([True])
+    client.me = SimpleNamespace(id=1)
+
+    async def resolve_peer(chat_id):
+        return peer
+
+    client.resolve_peer = resolve_peer
+
+    assert await pyrogram.Client.reorder_active_usernames(client, "x", ["b", "a"]) is True
+
+    query = client.sent[0]
+
+    assert type(query) is request_type
+    assert query.order == ["b", "a"]
+    query.write()
+
+
+async def test_a_basic_group_has_no_usernames_to_reorder():
+    client = NewClientMethodsFakeClient()
+    client.me = None
+
+    async def resolve_peer(chat_id):
+        return raw.types.InputPeerChat(chat_id=1)
+
+    client.resolve_peer = resolve_peer
+
+    with pytest.raises(ValueError):
+        await pyrogram.Client.reorder_active_usernames(client, -1, ["a"])
+
+    assert client.sent == []
+
+
+async def test_a_channel_post_never_answers_for_a_user_with_the_same_raw_id():
+    from pyrogram.errors import PeerIdInvalid
+
+    # Parsing filled from_user from the users dict by raw id, so a channel whose
+    # raw id equals a user's looked like that user.
+    post = cached(13, sender_channel=utils.get_channel_id(USER_ID))
+    post.from_user = SimpleNamespace(id=USER_ID)
+
+    with pytest.raises(PeerIdInvalid):
+        await resolve(ResolvingClient(messages=[post]), USER_ID)
+
+
+# A peer resolved from the message cache is an InputPeerUserFromMessage or an
+# InputPeerChannelFromMessage. Every method that branches on the peer's type has
+# to take it down the user or the channel path, never the basic-group one.
+USER_FROM_MESSAGE = raw.types.InputPeerUserFromMessage(peer=GROUP_PEER, msg_id=11, user_id=USER_ID)
+CHANNEL_FROM_MESSAGE = raw.types.InputPeerChannelFromMessage(peer=GROUP_PEER, msg_id=12, channel_id=900)
+
+
+class Answered(Exception):
+    """Stands in for the server: the first request is all a test needs."""
+
+
+class FromMessageClient:
+    INVITE_LINK_RE = pyrogram.Client.INVITE_LINK_RE
+
+    def __init__(self, answers=()):
+        self.sent = []
+        self.answers = list(answers)
+        self.me = SimpleNamespace(id=1, is_bot=True)
+        self.parse_mode = enums.ParseMode.DEFAULT
+
+    async def resolve_peer(self, peer_id):
+        return {
+            "user": USER_FROM_MESSAGE,
+            "channel": CHANNEL_FROM_MESSAGE,
+            "group": raw.types.InputPeerChat(chat_id=5),
+        }[peer_id]
+
+    async def invoke(self, query, *args, **kwargs):
+        self.sent.append(query)
+
+        if self.answers:
+            return self.answers.pop(0)
+
+        raise Answered
+
+    async def save_file(self, *args, **kwargs):
+        return raw.types.InputFile(id=1, parts=1, name="f", md5_checksum="")
+
+    def rnd_id(self):
+        return 1
+
+
+async def first_request(method, *args, answers=(), **kwargs):
+    client = FromMessageClient(answers)
+    call = getattr(pyrogram.Client, method)(client, *args, **kwargs)
+
+    with pytest.raises(Answered):
+        if inspect.isasyncgen(call):
+            async for _ in call:
+                pass
+        else:
+            await call
+
+    return client.sent[len(answers)]
+
+
+@pytest.mark.parametrize(
+    "method,args,kwargs,request_type",
+    [
+        ("get_chat", ("user",), {"force_full": False}, raw.functions.users.GetUsers),
+        ("get_chat", ("user",), {"force_full": True}, raw.functions.users.GetFullUser),
+        ("get_chat", ("channel",), {"force_full": False}, raw.functions.channels.GetChannels),
+        ("get_chat", ("channel",), {"force_full": True}, raw.functions.channels.GetFullChannel),
+        ("ban_chat_member", ("channel", "user"), {}, raw.functions.channels.EditBanned),
+        ("delete_message_reaction", ("group", 1), {"user_id": "user"}, raw.functions.messages.DeleteParticipantReaction),
+        ("delete_message_reaction", ("group", 1), {"actor_chat_id": "channel"}, raw.functions.messages.DeleteParticipantReaction),
+        ("delete_all_message_reactions", ("group",), {"user_id": "user"}, raw.functions.messages.DeleteParticipantReactions),
+        ("delete_all_message_reactions", ("group",), {"actor_chat_id": "channel"}, raw.functions.messages.DeleteParticipantReactions),
+        ("delete_chat_photo", ("channel",), {}, raw.functions.channels.EditPhoto),
+        ("get_chat_member", ("group", "user"), {}, raw.functions.messages.GetFullChat),
+        ("get_chat_member", ("channel", "user"), {}, raw.functions.channels.GetParticipant),
+        ("get_chat_members_count", ("channel",), {}, raw.functions.channels.GetFullChannel),
+        ("get_similar_channels", ("channel",), {}, raw.functions.channels.GetChannelRecommendations),
+        ("leave_chat", ("channel",), {}, raw.functions.channels.LeaveChannel),
+        ("set_chat_accent_color", ("channel", 1), {}, raw.functions.channels.UpdateColor),
+        ("set_chat_description", ("channel", "d"), {}, raw.functions.messages.EditChatAbout),
+        ("set_chat_discussion_group", ("channel", "channel"), {}, raw.functions.channels.SetDiscussionGroup),
+        ("set_chat_photo", ("channel",), {"photo": BytesIO(b"x")}, raw.functions.channels.EditPhoto),
+        ("set_chat_title", ("channel", "t"), {}, raw.functions.channels.EditTitle),
+        ("transfer_chat_ownership", ("channel", "user", "pw"), {}, raw.functions.account.GetPassword),
+        ("unpin_chat_message", ("channel",), {}, raw.functions.channels.GetFullChannel),
+        ("delete_messages", ("channel", 1), {}, raw.functions.channels.DeleteMessages),
+        ("get_messages", ("channel", 1), {}, raw.functions.channels.GetMessages),
+        ("get_messages", ("channel",), {"pinned": True}, raw.functions.channels.GetMessages),
+        ("read_chat_history", ("channel",), {}, raw.functions.channels.ReadHistory),
+        ("get_call_members", ("channel",), {}, raw.functions.channels.GetFullChannel),
+        ("check_username", ("channel", "x"), {}, raw.functions.channels.CheckUsername),
+        ("get_chat_photos", ("channel",), {}, raw.functions.channels.GetFullChannel),
+        ("get_chat_photos_count", ("channel",), {}, raw.functions.channels.GetFullChannel),
+        ("get_common_chats", ("user",), {}, raw.functions.messages.GetCommonChats),
+        ("set_personal_channel", ("channel",), {}, raw.functions.account.UpdatePersonalChannel),
+        ("reorder_active_usernames", ("user", ["a"]), {}, raw.functions.bots.ReorderUsernames),
+        ("reorder_active_usernames", ("channel", ["a"]), {}, raw.functions.channels.ReorderUsernames),
+    ],
+)
+async def test_a_peer_from_the_message_cache_takes_its_own_type_path(method, args, kwargs, request_type):
+    query = await first_request(method, *args, **kwargs)
+
+    assert type(query) is request_type
+    query.write()
+
+
+async def test_a_channel_from_a_message_is_named_through_that_message():
+    expected = raw.types.InputChannelFromMessage(peer=GROUP_PEER, msg_id=12, channel_id=900)
+
+    history = await first_request("delete_chat_history", "channel")
+
+    stories = raw.types.stories.Stories(
+        count=1, stories=[raw.types.StoryItemDeleted(id=1)], chats=[], users=[]
+    )
+    pinned = await first_request("get_pinned_stories", "channel", answers=[stories])
+
+    assert history.channel == expected
+    assert pinned == raw.functions.channels.GetChannels(id=[expected])
+
+
+async def test_a_mentioned_user_from_a_message_is_named_through_that_message():
+    message = types.InputRichMessage(
+        blocks=[types.InputRichBlockParagraph(text=raw.types.TextMentionName(text=raw.types.TextPlain(text="u"), user_id=0))]
+    )
+    client = FromMessageClient()
+    client.resolve_peer = lambda peer_id: asyncio.sleep(0, USER_FROM_MESSAGE)
+
+    await message._upload(client)
+
+    assert message._users == [
+        raw.types.InputUserFromMessage(peer=GROUP_PEER, msg_id=11, user_id=USER_ID)
+    ]
+
+
+async def test_story_privacy_keeps_peers_from_messages_in_their_lists():
+    query = await first_request(
+        "edit_story_privacy", "user", 1,
+        privacy=enums.StoriesPrivacyRules.SELECTED_USERS, allowed_users=["user"],
+    )
+
+    assert query.privacy_rules[0] == raw.types.InputPrivacyValueAllowUsers(users=[USER_FROM_MESSAGE])
+
+
+async def test_a_short_sent_message_to_a_user_from_a_message_is_a_private_chat(monkeypatch):
+    sent = raw.types.UpdateShortSentMessage(id=5, pts=1, pts_count=1, date=0, out=True)
+    client = FromMessageClient([sent])
+    client.me = None
+    client.link_preview_options = None
+
+    async def parse_text_entities(*args, **kwargs):
+        return {"message": "hi", "entities": None}
+
+    monkeypatch.setattr(utils, "parse_text_entities", parse_text_entities)
+
+    message = await pyrogram.Client.send_message(client, "user", "hi")
+
+    assert (message.chat.id, message.chat.type) == (USER_ID, enums.ChatType.PRIVATE)
+
+
+def test_peers_with_an_access_hash_still_become_the_same_input_objects():
+    assert utils.input_peer_to_input_user(
+        raw.types.InputPeerUser(user_id=1, access_hash=2)
+    ) == raw.types.InputUser(user_id=1, access_hash=2)
+    assert utils.input_peer_to_input_channel(
+        raw.types.InputPeerChannel(channel_id=3, access_hash=4)
+    ) == raw.types.InputChannel(channel_id=3, access_hash=4)

@@ -1909,3 +1909,47 @@ class TestLifecycle:
         assert storage.session is None
 
         await storage.close()
+
+
+class TestFileStorageVacuum:
+    """FileStorage rebuilt the whole session file with VACUUM on every start,
+    which a large session pays for in start-up time; do_vacuum=False skips it."""
+
+    @staticmethod
+    async def statements(tmp_path, monkeypatch, **kwargs):
+        from pyrogram.storage import file_storage
+
+        connect = file_storage.aiosqlite.connect
+        executed = []
+
+        async def recording_connect(*args, **kw):
+            conn = await connect(*args, **kw)
+            execute = conn.execute
+
+            def record(sql, *params):
+                executed.append(sql)
+                return execute(sql, *params)
+
+            conn.execute = record
+            return conn
+
+        monkeypatch.setattr(file_storage.aiosqlite, "connect", recording_connect)
+
+        storage = file_storage.FileStorage("vacuum", workdir=tmp_path, **kwargs)
+
+        for _ in range(2):  # a new session file, then an existing one
+            await storage.open()
+            await storage.user_id(4242)
+            await storage.close()
+
+        await storage.open()
+        assert await storage.user_id() == 4242
+        await storage.close()
+
+        return executed
+
+    async def test_vacuums_by_default(self, tmp_path, monkeypatch):
+        assert (await self.statements(tmp_path, monkeypatch)).count("VACUUM") == 3
+
+    async def test_vacuum_can_be_turned_off(self, tmp_path, monkeypatch):
+        assert "VACUUM" not in await self.statements(tmp_path, monkeypatch, do_vacuum=False)

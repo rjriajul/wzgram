@@ -16,6 +16,7 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with Pyrogram.  If not, see <http://www.gnu.org/licenses/>.
 
+import io
 import logging
 import os
 import re
@@ -191,210 +192,39 @@ class SendMediaGroup:
         multi_media = []
 
         for i in media:
+            if isinstance(i, (types.InputMediaPhoto, types.InputMediaVideo, types.InputMediaDocument)):
+                # write() uploads only a file object or an existing file and reads
+                # anything else as a URL or a file id. An album always uploaded what
+                # is not a str, so a missing path still fails inside save_file.
+                for source in (getattr(i, "video_cover", None), i.media):
+                    if not (
+                        source is None
+                        or isinstance(source, (str, io.IOBase))
+                        or (isinstance(source, os.PathLike) and os.path.isfile(source))
+                    ):
+                        await self.save_file(source)
+
             if isinstance(i, types.InputMediaPhoto):
-                if isinstance(i.media, str):
-                    if os.path.isfile(i.media):
-                        media = await self.invoke(
-                            raw.functions.messages.UploadMedia(
-                                peer=await self.resolve_peer(chat_id),
-                                media=raw.types.InputMediaUploadedPhoto(
-                                    file=await self.save_file(i.media, progress=progress, progress_args=progress_args),
-                                    spoiler=i.has_spoiler
-                                )
-                            )
-                        )
-
-                        media = raw.types.InputMediaPhoto(
-                            id=raw.types.InputPhoto(
-                                id=media.photo.id,
-                                access_hash=media.photo.access_hash,
-                                file_reference=media.photo.file_reference
-                            ),
-                            spoiler=i.has_spoiler
-                        )
-                    elif re.match("^https?://", i.media):
-                        media = await self.invoke(
-                            raw.functions.messages.UploadMedia(
-                                peer=await self.resolve_peer(chat_id),
-                                media=raw.types.InputMediaPhotoExternal(
-                                    url=i.media,
-                                    spoiler=i.has_spoiler
-                                )
-                            )
-                        )
-
-                        media = raw.types.InputMediaPhoto(
-                            id=raw.types.InputPhoto(
-                                id=media.photo.id,
-                                access_hash=media.photo.access_hash,
-                                file_reference=media.photo.file_reference
-                            ),
-                            spoiler=i.has_spoiler
-                        )
-                    else:
-                        media = utils.get_input_media_from_file_id(i.media, FileType.PHOTO, has_spoiler=i.has_spoiler)
-                else:
-                    media = await self.invoke(
-                        raw.functions.messages.UploadMedia(
-                            peer=await self.resolve_peer(chat_id),
-                            media=raw.types.InputMediaUploadedPhoto(
-                                file=await self.save_file(i.media, progress=progress, progress_args=progress_args),
-                                spoiler=i.has_spoiler
-                            )
-                        )
-                    )
-
-                    media = raw.types.InputMediaPhoto(
-                        id=raw.types.InputPhoto(
-                            id=media.photo.id,
-                            access_hash=media.photo.access_hash,
-                            file_reference=media.photo.file_reference
-                        ),
-                        spoiler=i.has_spoiler
-                    )
+                media = await i.write(
+                    client=self,
+                    chat_id=chat_id,
+                    progress=progress,
+                    progress_args=progress_args
+                )
             elif isinstance(i, types.InputMediaVideo):
-                vcover_file = None
-                vcover_media = None
-
-                if i.video_cover is not None:
-                    if isinstance(i.video_cover, str):
-                        if os.path.isfile(i.video_cover):
-                            vcover_media = await self.invoke(
-                                raw.functions.messages.UploadMedia(
-                                    peer=await self.resolve_peer(chat_id),
-                                    media=raw.types.InputMediaUploadedPhoto(
-                                        file=await self.save_file(i.video_cover, progress=progress, progress_args=progress_args)
-                                    )
-                                )
-                            )
-                        elif re.match("^https?://", i.video_cover):
-                            vcover_media = await self.invoke(
-                                raw.functions.messages.UploadMedia(
-                                    peer=await self.resolve_peer(chat_id),
-                                    media=raw.types.InputMediaPhotoExternal(
-                                        url=i.video_cover
-                                    )
-                                )
-                            )
-                        else:
-                            vcover_file = utils.get_input_media_from_file_id(i.video_cover, FileType.PHOTO).id
-                    else:
-                        vcover_media = await self.invoke(
-                            raw.functions.messages.UploadMedia(
-                                peer=await self.resolve_peer(chat_id),
-                                media=raw.types.InputMediaUploadedPhoto(
-                                    file=await self.save_file(i.video_cover, progress=progress, progress_args=progress_args)
-                                )
-                            )
-                        )
-
-                    if vcover_media:
-                        vcover_file = raw.types.InputPhoto(
-                            id=vcover_media.photo.id,
-                            access_hash=vcover_media.photo.access_hash,
-                            file_reference=vcover_media.photo.file_reference
-                        )
-
-                if isinstance(i.media, str):
-                    if os.path.isfile(i.media):
-                        media = await self.invoke(
-                            raw.functions.messages.UploadMedia(
-                                peer=await self.resolve_peer(chat_id),
-                                media=raw.types.InputMediaUploadedDocument(
-                                    file=await self.save_file(i.media, progress=progress, progress_args=progress_args),
-                                    thumb=await self.save_file(i.thumb, progress=progress, progress_args=progress_args),
-                                    spoiler=i.has_spoiler,
-                                    mime_type=self.guess_mime_type(i.media) or "video/mp4",
-                                    nosound_video=i.no_sound,
-                                    video_cover=vcover_file,
-                                    video_timestamp=i.video_start_timestamp,
-                                    attributes=[
-                                        raw.types.DocumentAttributeVideo(
-                                            supports_streaming=i.supports_streaming or None,
-                                            duration=i.duration,
-                                            w=i.width,
-                                            h=i.height
-                                        ),
-                                        raw.types.DocumentAttributeFilename(file_name=i.file_name or os.path.basename(i.media))
-                                    ]
-                                )
-                            )
-                        )
-
-                        media = raw.types.InputMediaDocument(
-                            id=raw.types.InputDocument(
-                                id=media.document.id,
-                                access_hash=media.document.access_hash,
-                                file_reference=media.document.file_reference
-                            ),
-                            spoiler=i.has_spoiler,
-                            video_cover=vcover_file,
-                            video_timestamp=i.video_start_timestamp
-                        )
-                    elif re.match("^https?://", i.media):
-                        media = await self.invoke(
-                            raw.functions.messages.UploadMedia(
-                                peer=await self.resolve_peer(chat_id),
-                                media=raw.types.InputMediaDocumentExternal(
-                                    url=i.media,
-                                    spoiler=i.has_spoiler,
-                                    video_cover=vcover_file,
-                                    video_timestamp=i.video_start_timestamp
-                                )
-                            )
-                        )
-
-                        media = raw.types.InputMediaDocument(
-                            id=raw.types.InputDocument(
-                                id=media.document.id,
-                                access_hash=media.document.access_hash,
-                                file_reference=media.document.file_reference
-                            ),
-                            spoiler=i.has_spoiler,
-                            video_cover=vcover_file,
-                            video_timestamp=i.video_start_timestamp
-                        )
-                    else:
-                        media = utils.get_input_media_from_file_id(
-                            i.media, FileType.VIDEO, has_spoiler=i.has_spoiler,
-                            video_cover=vcover_file,
-                            video_start_timestamp=i.video_start_timestamp
-                        )
-                else:
-                    media = await self.invoke(
-                        raw.functions.messages.UploadMedia(
-                            peer=await self.resolve_peer(chat_id),
-                                media=raw.types.InputMediaUploadedDocument(
-                                    file=await self.save_file(i.media, progress=progress, progress_args=progress_args),
-                                    thumb=await self.save_file(i.thumb, progress=progress, progress_args=progress_args),
-                                    spoiler=i.has_spoiler,
-                                    mime_type=self.guess_mime_type(utils.get_file_name(i.media, file_name=i.file_name or "", fallback="video.mp4")) or "video/mp4",
-                                    nosound_video=i.no_sound,
-                                    video_cover=vcover_file,
-                                    video_timestamp=i.video_start_timestamp,
-                                    attributes=[
-                                        raw.types.DocumentAttributeVideo(
-                                            supports_streaming=i.supports_streaming or None,
-                                            duration=i.duration,
-                                            w=i.width,
-                                            h=i.height
-                                        ),
-                                        raw.types.DocumentAttributeFilename(file_name=utils.get_file_name(i.media, file_name=i.file_name or "", fallback="video.mp4"))
-                                    ]
-                                )
-                        )
+                media = await i.write(
+                    client=self,
+                    chat_id=chat_id,
+                    progress=progress,
+                    progress_args=progress_args,
+                    # A file object takes its MIME type from file_name first,
+                    # the same as the name it is uploaded under.
+                    mime_type=None if isinstance(i.media, str) else (
+                        self.guess_mime_type(
+                            utils.get_file_name(i.media, file_name=i.file_name or "", fallback="video.mp4")
+                        ) or "video/mp4"
                     )
-
-                    media = raw.types.InputMediaDocument(
-                        id=raw.types.InputDocument(
-                            id=media.document.id,
-                            access_hash=media.document.access_hash,
-                            file_reference=media.document.file_reference
-                        ),
-                        spoiler=i.has_spoiler,
-                        video_cover=vcover_file,
-                        video_timestamp=i.video_start_timestamp
-                    )
+                )
             elif isinstance(i, types.InputMediaAudio):
                 if isinstance(i.media, str):
                     if os.path.isfile(i.media):
@@ -471,76 +301,56 @@ class SendMediaGroup:
                         )
                     )
             elif isinstance(i, types.InputMediaDocument):
-                if isinstance(i.media, str):
-                    if os.path.isfile(i.media):
-                        media = await self.invoke(
-                            raw.functions.messages.UploadMedia(
-                                peer=await self.resolve_peer(chat_id),
-                                media=raw.types.InputMediaUploadedDocument(
-                                    mime_type=self.guess_mime_type(i.media) or "application/zip",
-                                    file=await self.save_file(i.media, progress=progress, progress_args=progress_args),
-                                    thumb=await self.save_file(i.thumb, progress=progress, progress_args=progress_args),
-                                    force_file=True if i.disable_content_type_detection is None else i.disable_content_type_detection,
-                                    attributes=[
-                                        raw.types.DocumentAttributeFilename(file_name=utils.get_file_name(i.media, file_name=i.file_name, fallback="file.zip"))
-                                    ]
-                                )
-                            )
-                        )
-
-                        media = raw.types.InputMediaDocument(
-                            id=raw.types.InputDocument(
-                                id=media.document.id,
-                                access_hash=media.document.access_hash,
-                                file_reference=media.document.file_reference
-                            )
-                        )
-                    elif re.match("^https?://", i.media):
-                        media = await self.invoke(
-                            raw.functions.messages.UploadMedia(
-                                peer=await self.resolve_peer(chat_id),
-                                media=raw.types.InputMediaDocumentExternal(
-                                    url=i.media
-                                )
-                            )
-                        )
-
-                        media = raw.types.InputMediaDocument(
-                            id=raw.types.InputDocument(
-                                id=media.document.id,
-                                access_hash=media.document.access_hash,
-                                file_reference=media.document.file_reference
-                            )
-                        )
-                    else:
-                        media = utils.get_input_media_from_file_id(i.media, FileType.DOCUMENT)
-                else:
-                    media = await self.invoke(
-                        raw.functions.messages.UploadMedia(
-                            peer=await self.resolve_peer(chat_id),
-                            media=raw.types.InputMediaUploadedDocument(
-                                mime_type=self.guess_mime_type(
-                                    utils.get_file_name(i.media, file_name=i.file_name, fallback="file.zip")
-                                ) or "application/zip",
-                                file=await self.save_file(i.media, progress=progress, progress_args=progress_args),
-                                thumb=await self.save_file(i.thumb, progress=progress, progress_args=progress_args),
-                                force_file=True if i.disable_content_type_detection is None else i.disable_content_type_detection,
-                                attributes=[
-                                    raw.types.DocumentAttributeFilename(file_name=utils.get_file_name(i.media, file_name=i.file_name, fallback="file.zip"))
-                                ]
-                            )
-                        )
+                media = await i.write(
+                    client=self,
+                    chat_id=chat_id,
+                    progress=progress,
+                    progress_args=progress_args,
+                    mime_type=None if isinstance(i.media, str) else (
+                        self.guess_mime_type(
+                            utils.get_file_name(i.media, file_name=i.file_name, fallback="file.zip")
+                        ) or "application/zip"
                     )
-
-                    media = raw.types.InputMediaDocument(
-                        id=raw.types.InputDocument(
-                            id=media.document.id,
-                            access_hash=media.document.access_hash,
-                            file_reference=media.document.file_reference
-                        )
-                    )
+                )
             else:
                 raise ValueError(f"{i.__class__.__name__} is not a supported type for send_media_group")
+
+            # An album only takes media already stored on Telegram, so a URL is
+            # uploaded first and sent by the id it gets.
+            if isinstance(media, raw.types.InputMediaPhotoExternal):
+                uploaded = await self.invoke(
+                    raw.functions.messages.UploadMedia(
+                        peer=await self.resolve_peer(chat_id),
+                        media=media
+                    )
+                )
+
+                media = raw.types.InputMediaPhoto(
+                    id=raw.types.InputPhoto(
+                        id=uploaded.photo.id,
+                        access_hash=uploaded.photo.access_hash,
+                        file_reference=uploaded.photo.file_reference
+                    ),
+                    spoiler=media.spoiler
+                )
+            elif isinstance(media, raw.types.InputMediaDocumentExternal):
+                uploaded = await self.invoke(
+                    raw.functions.messages.UploadMedia(
+                        peer=await self.resolve_peer(chat_id),
+                        media=media
+                    )
+                )
+
+                media = raw.types.InputMediaDocument(
+                    id=raw.types.InputDocument(
+                        id=uploaded.document.id,
+                        access_hash=uploaded.document.access_hash,
+                        file_reference=uploaded.document.file_reference
+                    ),
+                    spoiler=media.spoiler,
+                    video_cover=media.video_cover,
+                    video_timestamp=media.video_timestamp
+                )
 
             multi_media.append(
                 raw.types.InputSingleMedia(

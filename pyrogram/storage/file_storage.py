@@ -29,8 +29,10 @@ log = logging.getLogger(__name__)
 class FileStorage(SQLiteStorage):
     FILE_EXTENSION = ".session"
 
-    def __init__(self, name: str, workdir: Path):
+    def __init__(self, name: str, workdir: Path, do_vacuum: bool = True):
         super().__init__(name, workdir)
+
+        self.do_vacuum = do_vacuum
 
     async def open(self):
         path = self.database
@@ -47,4 +49,5 @@ class FileStorage(SQLiteStorage):
         else:
             await self.update()
 
-        await self.conn.execute("VACUUM")
+        if self.do_vacuum:
+            await self.conn.execute("VACUUM")

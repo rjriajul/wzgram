@@ -445,6 +445,34 @@ def get_peer_id(peer: Union[raw.base.Peer, raw.base.InputPeer, raw.base.Requeste
     raise ValueError(f"Peer type invalid: {peer}")
 
 
+def input_peer_to_input_user(
+    peer: Union["raw.types.InputPeerUser", "raw.types.InputPeerUserFromMessage"]
+) -> Union["raw.types.InputUser", "raw.types.InputUserFromMessage"]:
+    """Turn a user's InputPeer into the InputUser that names the same user.
+
+    A user known only from a message they sent has no access hash, so it is
+    named through that message instead.
+    """
+    if isinstance(peer, raw.types.InputPeerUserFromMessage):
+        return raw.types.InputUserFromMessage(peer=peer.peer, msg_id=peer.msg_id, user_id=peer.user_id)
+
+    return raw.types.InputUser(user_id=peer.user_id, access_hash=peer.access_hash)
+
+
+def input_peer_to_input_channel(
+    peer: Union["raw.types.InputPeerChannel", "raw.types.InputPeerChannelFromMessage"]
+) -> Union["raw.types.InputChannel", "raw.types.InputChannelFromMessage"]:
+    """Turn a channel's InputPeer into the InputChannel that names the same channel.
+
+    A channel known only from a message it sent has no access hash, so it is
+    named through that message instead.
+    """
+    if isinstance(peer, raw.types.InputPeerChannelFromMessage):
+        return raw.types.InputChannelFromMessage(peer=peer.peer, msg_id=peer.msg_id, channel_id=peer.channel_id)
+
+    return raw.types.InputChannel(channel_id=peer.channel_id, access_hash=peer.access_hash)
+
+
 async def resolve_peer_id(client: "pyrogram.Client", peer: Union[int, str]) -> int:
     """Get the non-raw peer id for whatever the caller passed.
 

@@ -304,6 +304,7 @@ def pyrogram_api():
             pin_chat_message
             pin_forum_topic
             promote_chat_member
+            reorder_active_usernames
             reopen_forum_topic
             reopen_general_forum_topic
             restrict_chat_member
