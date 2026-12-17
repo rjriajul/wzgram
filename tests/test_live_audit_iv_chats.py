@@ -207,59 +207,118 @@ async def _event(action):
 
 async def test_chat_event_parses_new_actions():
     e = await _event(raw.types.ChannelAdminLogEventActionToggleNoForwards(new_value=True))
-    assert e.action is enums.ChatEventAction.PROTECTED_CONTENT_ENABLED
-    assert e.protected_content_enabled is True
+    assert e.action is enums.ChatEventActionType.HAS_PROTECTED_CONTENT_TOGGLED
+    assert e.has_protected_content_toggled.has_protected_content is True
 
     e = await _event(raw.types.ChannelAdminLogEventActionToggleForum(new_value=False))
-    assert e.action is enums.ChatEventAction.FORUM_ENABLED
-    assert e.forum_enabled is False
+    assert e.action is enums.ChatEventActionType.IS_FORUM_TOGGLED
+    assert e.is_forum_toggled.is_forum is False
 
     e = await _event(raw.types.ChannelAdminLogEventActionToggleAntiSpam(new_value=True))
-    assert e.action is enums.ChatEventAction.ANTI_SPAM_ENABLED
-    assert e.anti_spam_enabled is True
+    assert e.action is enums.ChatEventActionType.HAS_AGGRESSIVE_ANTI_SPAM_ENABLED_TOGGLED
+    assert e.has_aggressive_anti_spam_enabled_toggled.has_aggressive_anti_spam_enabled is True
 
     e = await _event(raw.types.ChannelAdminLogEventActionToggleSignatureProfiles(new_value=True))
-    assert e.action is enums.ChatEventAction.SIGNATURE_PROFILES_ENABLED
-    assert e.signature_profiles_enabled is True
+    assert e.action is enums.ChatEventActionType.SHOW_MESSAGE_SENDER_TOGGLED
+    assert e.show_message_sender_toggled.show_message_sender is True
 
     e = await _event(raw.types.ChannelAdminLogEventActionToggleAutotranslation(new_value=True))
-    assert e.action is enums.ChatEventAction.AUTO_TRANSLATION_ENABLED
-    assert e.auto_translation_enabled is True
+    assert e.action is enums.ChatEventActionType.AUTOMATIC_TRANSLATION_TOGGLED
+    assert e.automatic_translation_toggled.has_automatic_translation is True
 
     e = await _event(raw.types.ChannelAdminLogEventActionChangeUsernames(prev_value=["a"], new_value=["a", "b"]))
-    assert e.action is enums.ChatEventAction.USERNAMES_CHANGED
-    assert (e.old_usernames, e.new_usernames) == (["a"], ["a", "b"])
+    assert e.action is enums.ChatEventActionType.ACTIVE_USERNAMES_CHANGED
+    assert (e.active_usernames_changed.old_usernames, e.active_usernames_changed.new_usernames) == (["a"], ["a", "b"])
 
     e = await _event(raw.types.ChannelAdminLogEventActionChangeAvailableReactions(
         prev_value=raw.types.ChatReactionsNone(),
         new_value=raw.types.ChatReactionsAll(allow_custom=True),
     ))
-    assert e.action is enums.ChatEventAction.AVAILABLE_REACTIONS_CHANGED
-    assert e.new_available_reactions.all_are_enabled is True
+    assert e.action is enums.ChatEventActionType.AVAILABLE_REACTIONS_CHANGED
+    assert e.available_reactions_changed.new_available_reactions.all_are_enabled is True
 
     e = await _event(raw.types.ChannelAdminLogEventActionParticipantEditRank(user_id=2, prev_rank="a", new_rank="b"))
-    assert e.action is enums.ChatEventAction.MEMBER_TAG_CHANGED
-    assert (e.tagged_user.id, e.old_tag, e.new_tag) == (2, "a", "b")
+    assert e.action is enums.ChatEventActionType.MEMBER_TAG_CHANGED
+    assert (e.member_tag_changed.user.id, e.member_tag_changed.old_tag, e.member_tag_changed.new_tag) == (2, "a", "b")
 
     invite = raw.types.ChatInviteExported(link="https://t.me/+x", admin_id=1, date=0)
 
     e = await _event(raw.types.ChannelAdminLogEventActionParticipantJoinByInvite(invite=invite))
-    assert e.action is enums.ChatEventAction.MEMBER_JOINED_BY_LINK
-    assert e.invite_link.invite_link == "https://t.me/+x"
+    assert e.action is enums.ChatEventActionType.MEMBER_JOINED_BY_INVITE_LINK
+    assert e.member_joined_by_invite_link.invite_link.invite_link == "https://t.me/+x"
 
     e = await _event(raw.types.ChannelAdminLogEventActionParticipantJoinByRequest(invite=invite, approved_by=2))
-    assert e.action is enums.ChatEventAction.MEMBER_JOINED_BY_REQUEST
-    assert e.approver_user.id == 2
+    assert e.action is enums.ChatEventActionType.MEMBER_JOINED_BY_REQUEST
+    assert e.member_joined_by_request.approver_user.id == 2
 
     e = await _event(raw.types.ChannelAdminLogEventActionPinTopic(new_topic=raw.types.ForumTopicDeleted(id=3)))
-    assert e.action is enums.ChatEventAction.PINNED_FORUM_TOPIC
-    assert e.new_forum_topic.id == 3
+    assert e.action is enums.ChatEventActionType.FORUM_TOPIC_PINNED
+    assert e.forum_topic_pinned.new_topic_info is not None
 
 
-async def test_chat_event_unknown_action_is_the_enum_and_keeps_raw():
-    action = raw.types.ChannelAdminLogEventActionToggleGroupCallSetting(join_muted=True)
+async def test_chat_event_puts_each_toggle_in_its_own_field():
+    e = await _event(raw.types.ChannelAdminLogEventActionToggleSignatures(new_value=True))
+    assert e.action is enums.ChatEventActionType.SIGN_MESSAGES_TOGGLED
+    assert e.sign_messages_toggled.sign_messages is True
+    assert e.has_aggressive_anti_spam_enabled_toggled is None
+
+    e = await _event(raw.types.ChannelAdminLogEventActionChangeWallpaper(
+        prev_value=raw.types.WallPaperNoFile(id=1),
+        new_value=raw.types.WallPaperNoFile(id=2),
+    ))
+    assert e.action is enums.ChatEventActionType.BACKGROUND_CHANGED
+    assert e.background_changed is not None
+    assert e.available_reactions_changed is None
+
+
+@pytest.mark.parametrize("hidden, available", [(True, False), (False, True)])
+async def test_chat_event_hidden_history_means_history_is_not_available(hidden, available):
+    e = await _event(raw.types.ChannelAdminLogEventActionTogglePreHistoryHidden(new_value=hidden))
+
+    assert e.is_all_history_available_toggled.is_all_history_available is available
+
+
+@pytest.mark.parametrize("prev, new", [
+    (raw.types.ForumTopicDeleted(id=3), "live"),
+    ("live", raw.types.ForumTopicDeleted(id=3)),
+])
+async def test_chat_event_edit_of_a_deleted_topic_still_parses(prev, new):
+    live = raw.types.ForumTopic(
+        id=3, date=0, peer=raw.types.PeerChannel(channel_id=1), title="t", icon_color=0,
+        top_message=0, read_inbox_max_id=0, read_outbox_max_id=0, unread_count=0,
+        unread_mentions_count=0, unread_reactions_count=0, unread_poll_votes_count=0,
+        from_id=raw.types.PeerUser(user_id=1),
+        notify_settings=raw.types.PeerNotifySettings(), closed=True,
+    )
+
+    e = await _event(raw.types.ChannelAdminLogEventActionEditTopic(
+        prev_topic=live if prev == "live" else prev,
+        new_topic=live if new == "live" else new,
+    ))
+
+    assert e.action is enums.ChatEventActionType.FORUM_TOPIC_EDITED
+
+
+async def test_chat_event_rank_edit_of_an_unknown_user_does_not_raise():
+    e = await _event(raw.types.ChannelAdminLogEventActionParticipantEditRank(user_id=999, prev_rank="a", new_rank="b"))
+
+    assert e.member_tag_changed.user is None
+
+
+@pytest.mark.parametrize("kwargs, flags", [
+    ({"member_invites": True}, {"invite"}),
+    ({"member_joins": True}, {"join", "invite"}),
+])
+def test_chat_event_log_filters_set_the_invite_flag(kwargs, flags):
+    f = types.ChatEventLogFilters(**kwargs).write()
+
+    assert {k for k in f.__slots__ if getattr(f, k)} == flags
+
+
+async def test_chat_event_unsupported_action_keeps_raw():
+    action = raw.types.InputPeerEmpty()
 
     e = await _event(action)
 
-    assert e.action is enums.ChatEventAction.UNKNOWN
+    assert e.action is enums.ChatEventActionType.UNSUPPORTED
     assert e.raw is action

@@ -184,8 +184,8 @@ def test_business_schedule():
 
 
 def test_chat_event_action():
-    a = enums.ChatEventAction
-    assert a.UNKNOWN
+    a = enums.ChatEventActionType
+    assert a.UNSUPPORTED
     assert a.DESCRIPTION_CHANGED
 
 

@@ -157,6 +157,7 @@ def pyrogram_api():
         """,
         advanced="""
         Advanced
+            get_app_config
             get_session
             invoke
             recover_gaps
@@ -785,7 +786,62 @@ def pyrogram_api():
             ChatInviteLink
             ChatAdminWithInviteLinks
             ChatEvent
-            ChatEventFilter
+            ChatEventLogFilters
+            ChatEventAction
+            ChatEventActionAccentColorChanged
+            ChatEventActionActiveUsernamesChanged
+            ChatEventActionAutomaticTranslationToggled
+            ChatEventActionAvailableReactionsChanged
+            ChatEventActionBackgroundChanged
+            ChatEventActionCustomEmojiStickerSetChanged
+            ChatEventActionDescriptionChanged
+            ChatEventActionEmojiStatusChanged
+            ChatEventActionForumTopicCreated
+            ChatEventActionForumTopicDeleted
+            ChatEventActionForumTopicEdited
+            ChatEventActionForumTopicPinned
+            ChatEventActionForumTopicToggleIsClosed
+            ChatEventActionForumTopicToggleIsHidden
+            ChatEventActionHasAggressiveAntiSpamEnabledToggled
+            ChatEventActionHasProtectedContentToggled
+            ChatEventActionInviteLinkDeleted
+            ChatEventActionInviteLinkEdited
+            ChatEventActionInviteLinkRevoked
+            ChatEventActionInvitesToggled
+            ChatEventActionIsAllHistoryAvailableToggled
+            ChatEventActionIsForumToggled
+            ChatEventActionLinkedChatChanged
+            ChatEventActionLocationChanged
+            ChatEventActionMemberInvited
+            ChatEventActionMemberJoined
+            ChatEventActionMemberJoinedByInviteLink
+            ChatEventActionMemberJoinedByRequest
+            ChatEventActionMemberLeft
+            ChatEventActionMemberPromoted
+            ChatEventActionMemberRestricted
+            ChatEventActionMemberSubscriptionExtended
+            ChatEventActionMemberTagChanged
+            ChatEventActionMessageAutoDeleteTimeChanged
+            ChatEventActionMessageDeleted
+            ChatEventActionMessageEdited
+            ChatEventActionMessagePinned
+            ChatEventActionMessageSent
+            ChatEventActionMessageUnpinned
+            ChatEventActionPermissionsChanged
+            ChatEventActionPhotoChanged
+            ChatEventActionPollStopped
+            ChatEventActionProfileAccentColorChanged
+            ChatEventActionShowMessageSenderToggled
+            ChatEventActionSignMessagesToggled
+            ChatEventActionSlowModeDelayChanged
+            ChatEventActionStickerSetChanged
+            ChatEventActionTitleChanged
+            ChatEventActionUsernameChanged
+            ChatEventActionVideoChatCreated
+            ChatEventActionVideoChatEnded
+            ChatEventActionVideoChatMuteNewParticipantsToggled
+            ChatEventActionVideoChatParticipantIsMutedToggled
+            ChatEventActionVideoChatParticipantVolumeLevelChanged
             ChatMemberUpdated
             ChatJoinRequest
             ChatJoiner
@@ -1269,7 +1325,7 @@ def pyrogram_api():
             ButtonStyle
             RichButtonStyle
             ChatAction
-            ChatEventAction
+            ChatEventActionType
             ChatJoinRequestQueryResult
             ListenerTypes
             ChatJoinType

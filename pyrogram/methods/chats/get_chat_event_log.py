@@ -30,7 +30,7 @@ class GetChatEventLog:
         query: str = "",
         offset_id: int = 0,
         limit: int = 0,
-        filters: Optional["types.ChatEventFilter"] = None,
+        filters: Optional["types.ChatEventLogFilters"] = None,
         user_ids: Optional[List[Union[int, str]]] = None
     ) -> Optional[AsyncGenerator["types.ChatEvent", None]]:
         """Get the actions taken by chat members and administrators in the last 48h.
@@ -56,7 +56,7 @@ class GetChatEventLog:
                 Maximum amount of events to be returned.
                 By default, all events will be returned.
 
-            filters (:obj:`~pyrogram.types.ChatEventFilter`, *optional*):
+            filters (:obj:`~pyrogram.types.ChatEventLogFilters`, *optional*):
                 The types of events to return.
                 By default, all types will be returned.
 

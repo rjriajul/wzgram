@@ -71,13 +71,25 @@ class Location(Object):
         self.proximity_alert_radius = proximity_alert_radius
 
     @staticmethod
-    def _parse(geo_point: "raw.types.GeoPoint") -> Optional["Location"]:
+    def _parse(geo_point: Union["raw.types.GeoPoint", "raw.types.ChannelLocation"]) -> Optional["Location"]:
         if isinstance(geo_point, raw.types.GeoPoint):
             return Location(
                 longitude=geo_point.long,
                 latitude=geo_point.lat,
                 accuracy_radius=geo_point.accuracy_radius,
             )
+
+        if isinstance(geo_point, raw.types.ChannelLocation):
+            return Location._parse_chat(geo_point)
+
+    @staticmethod
+    def _parse_chat(location: "raw.types.ChannelLocation") -> "Location":
+        return Location(
+            longitude=location.geo_point.long,
+            latitude=location.geo_point.lat,
+            accuracy_radius=location.geo_point.accuracy_radius,
+            address=location.address,
+        )
 
     @staticmethod
     def _parse_business(location: "raw.types.BusinessLocation") -> "Location":
