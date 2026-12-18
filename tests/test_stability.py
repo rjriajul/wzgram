@@ -1454,7 +1454,7 @@ async def test_uploads_draw_on_the_shared_budget(tmp_path):
 
     dc = FakeDC(size, step=0.00002)
     client = make_client(dc, "upbudget", pool=dc.pool(4))
-    client.me = NS(is_bot=False, is_premium=False)
+    client.me = NS(is_bot=False, is_premium=True)
     await client.storage.open()
 
     budget = client.read_ahead_slots
