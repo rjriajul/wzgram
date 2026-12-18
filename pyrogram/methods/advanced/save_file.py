@@ -240,7 +240,10 @@ class SaveFile:
 
                 n_workers = len(pool) * 2
                 queue = asyncio.Queue(n_workers)
-                budget = ReadAhead(self.read_ahead_slots)
+                budget = ReadAhead(
+                    self.read_ahead_slots,
+                    own=ReadAhead.OWN_SLOTS if is_bot or not is_premium else 0
+                )
                 workers = [
                     self.loop.create_task(worker(pool[i % len(pool)]))
                     for i in range(n_workers)
@@ -250,8 +253,11 @@ class SaveFile:
                 raise
 
             next_batch_task = None
-            _pacer = AdaptiveBucket(
-                rate=rate_limit, ceiling=max(rate_limit, 300), burst=PACER_BURST, step=1.0
+            _pacer = self._transfer_shared.setdefault(
+                "upload_pacer",
+                AdaptiveBucket(
+                    rate=rate_limit, ceiling=max(rate_limit, 300), burst=PACER_BURST, step=1.0
+                )
             )
             _paced = is_bot or not is_premium
             _stalled_since = 0.0

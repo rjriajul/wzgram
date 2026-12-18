@@ -64,6 +64,8 @@ class FakeClient:
     def __init__(self, chunks):
         self.get_file_semaphore = asyncio.Semaphore(1)
         self._media_pool_demand = {}
+        self._transfer_shared = {}
+        self._media_pool_users = {}
         self.me = SimpleNamespace(is_bot=True, is_premium=False)
         self.session = FakeSession(chunks)
 
@@ -723,6 +725,7 @@ def make_client(monkeypatch):
     client = Client.__new__(Client)
     client.media_session_pools = {}
     client._media_pool_demand = {}
+    client._media_pool_users = {}
     client._media_sessions_locks = {}
     client._session_creation_gate = asyncio.Semaphore(4)
 
@@ -1064,3 +1067,85 @@ async def test_save_file_still_refuses_bytes():
 
     with pytest.raises(ValueError, match="Invalid file"):
         await client.save_file(b"payload")
+
+
+async def test_a_paused_transfer_leaves_slots_for_the_others():
+    from pyrogram.client import ReadAhead
+
+    budget = asyncio.Semaphore(4)
+    paused = ReadAhead(budget, own=ReadAhead.OWN_SLOTS)
+
+    for _ in range(4 + ReadAhead.OWN_SLOTS):
+        await paused.acquire()
+
+    assert budget.locked()
+
+    other = ReadAhead(budget, own=ReadAhead.OWN_SLOTS)
+
+    for _ in range(ReadAhead.OWN_SLOTS):
+        await asyncio.wait_for(other.acquire(), 1)
+
+    waiting = asyncio.ensure_future(other.acquire())
+    await asyncio.sleep(0)
+    assert not waiting.done()
+
+    other.release()
+    await asyncio.wait_for(waiting, 1)
+
+    other.release_all()
+    paused.release_all()
+    assert budget._value == 4
+
+
+async def test_a_stream_holds_a_bounded_share_of_the_budget():
+    from pyrogram.client import ReadAhead
+
+    budget = asyncio.Semaphore(64)
+    stream = ReadAhead(budget, 16, ReadAhead.OWN_SLOTS)
+
+    for _ in range(16):
+        await stream.acquire()
+
+    waiting = asyncio.ensure_future(stream.acquire())
+    await asyncio.sleep(0)
+    assert not waiting.done()
+    assert budget._value == 64 - 16 + ReadAhead.OWN_SLOTS
+
+    waiting.cancel()
+    await asyncio.gather(waiting, return_exceptions=True)
+    stream.release_all()
+    assert budget._value == 64
+
+
+async def test_parallel_downloads_share_one_pacer(tmp_path):
+    data = os.urandom(3 * 1024 * 1024)
+    client = FakeClient([data[i:i + 1024 * 1024] for i in range(0, len(data), 1024 * 1024)])
+
+    async for _ in client.get_file(file_id(), len(data)):
+        pass
+
+    pacer = client._transfer_shared["download_pacer"]
+
+    async for _ in client.get_file(file_id(), len(data)):
+        pass
+
+    assert client._transfer_shared["download_pacer"] is pacer
+
+
+async def test_a_premium_transfer_draws_only_on_the_shared_budget():
+    from pyrogram.client import ReadAhead
+
+    budget = asyncio.Semaphore(2)
+    slots = ReadAhead(budget)
+
+    await slots.acquire()
+    await slots.acquire()
+
+    waiting = asyncio.ensure_future(slots.acquire())
+    await asyncio.sleep(0)
+    assert not waiting.done()
+
+    waiting.cancel()
+    await asyncio.gather(waiting, return_exceptions=True)
+    slots.release_all()
+    assert budget._value == 2

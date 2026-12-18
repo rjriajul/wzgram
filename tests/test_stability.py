@@ -791,6 +791,7 @@ class ReapableClient:
     def __init__(self):
         self.media_session_pools = {}
         self._media_sessions_locks = {}
+        self._media_pool_users = {}
         self.media_sessions = {}
         self.sessions = {}
         self._session_locks = {}

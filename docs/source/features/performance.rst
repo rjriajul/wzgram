@@ -81,7 +81,9 @@ Every budget on the transfer path is shared by every client in the process, beca
 running fifteen clients otherwise multiplied every per-client reservation by fifteen.
 
 ``WZGRAM_MAX_READ_AHEAD`` (64) is the single ceiling on how much memory transfers may hold,
-whatever the client count. Streaming, disk downloads and uploads all draw on it. The handler
+whatever the client count. Streaming, disk downloads and uploads all draw on it. For bots and
+non-premium accounts each transfer also owns two slots outside it, so a paused stream cannot
+stop the others, and one stream holds at most a quarter of it. The handler
 thread pool is shared the same way, through ``WZGRAM_HANDLER_WORKERS``.
 
 Measured with fifteen clients each streaming 60 MiB: 419.5 MiB above baseline before,
