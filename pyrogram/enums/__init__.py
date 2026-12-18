@@ -56,6 +56,7 @@ from .proxy_scheme import ProxyScheme
 from .reply_color import ReplyColor
 from .rich_button_style import RichButtonStyle
 from .sent_code_type import SentCodeType
+from .sponsored_message_report_status import SponsoredMessageReportStatus
 from .sticker_format import StickerFormat
 from .sticker_type import StickerType
 from .stories_privacy_rules import StoriesPrivacyRules
@@ -106,6 +107,7 @@ __all__ = [
     'ReplyColor',
     'RichButtonStyle',
     'SentCodeType',
+    'SponsoredMessageReportStatus',
     'StickerFormat',
     'StickerType',
     'StoriesPrivacyRules',

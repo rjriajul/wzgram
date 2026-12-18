@@ -29,6 +29,7 @@ from .folders import Folders
 from .invite_links import InviteLinks
 from .listeners import Listeners
 from .messages import Messages
+from .newsfeed import Newsfeed
 from .password import Password
 from .payments import Payments
 from .phone import Phone
@@ -62,6 +63,7 @@ class Methods(
     Folders,
     Utilities,
     InviteLinks,
+    Newsfeed,
     Wallet,
 ):
     pass

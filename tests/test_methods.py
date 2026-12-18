@@ -2135,3 +2135,288 @@ async def test_unpin_with_an_id_asks_nothing_first():
 
     assert [type(q) for q in client.sent] == [raw.functions.messages.UpdatePinnedMessage]
     assert client.sent[0].id == 5
+
+
+def _feed_post(post_id, channel_id=9):
+    return raw.types.Message(
+        id=post_id,
+        peer_id=raw.types.PeerChannel(channel_id=channel_id),
+        date=1700000000 + post_id,
+        restriction_reason=[],
+        message="post",
+        entities=[],
+    )
+
+
+def _feed_page(*post_ids):
+    return raw.types.feed.FeedMessages(
+        settings=raw.types.FeedSettings(filter_ids=[]),
+        messages=[_feed_post(i) for i in post_ids],
+        chats=[],
+        users=[],
+    )
+
+
+@pytest.fixture
+def feed_posts(monkeypatch):
+    async def parse(client, message, users, chats, **kwargs):
+        return types.Message(id=message.id)
+
+    monkeypatch.setattr(types.Message, "_parse", staticmethod(parse))
+
+
+async def test_the_newsfeed_is_walked_page_by_page_without_repeating_a_post(feed_posts):
+    client = FakeClient([_feed_page(5, 4, 3), _feed_page(3, 2, 1), _feed_page(1)])
+
+    seen = [m.id async for m in pyrogram.Client.get_newsfeed(client)]
+
+    assert seen == [5, 4, 3, 2, 1]
+    assert [type(q) for q in client.sent] == [raw.functions.feed.GetFeed] * 3
+    assert client.sent[0].offset_position is None
+    assert (client.sent[1].offset_position.id, client.sent[1].offset_position.peer.channel_id) == (3, 9)
+    assert client.sent[2].offset_position.id == 1
+
+
+async def test_the_newsfeed_stops_at_the_limit(feed_posts):
+    client = FakeClient([_feed_page(5, 4, 3)])
+
+    seen = [m.id async for m in pyrogram.Client.get_newsfeed(client, limit=2)]
+
+    assert seen == [5, 4]
+    assert client.sent[0].limit == 2
+    assert len(client.sent) == 1
+
+
+async def test_the_newsfeed_starts_where_it_is_told_to(feed_posts):
+    start = types.NewsfeedPosition(date=datetime.fromtimestamp(1700000000), chat_id=-9, message_id=7)
+    client = FakeClient([raw.types.feed.FeedMessagesNotModified(settings=raw.types.FeedSettings(filter_ids=[]))])
+
+    seen = [m async for m in pyrogram.Client.get_newsfeed(client, chat_folder_id=2, from_position=start)]
+
+    assert seen == []
+    assert client.sent[0].filter_id == 2
+    assert (client.sent[0].offset_position.id, client.sent[0].offset_position.date) == (7, 1700000000)
+
+    client = FakeClient([_feed_page()])
+    assert [m async for m in pyrogram.Client.get_newsfeed(client, from_position=start, from_read_position=True)] == []
+    assert client.sent[0].offset_position is None
+    assert client.sent[0].offset_to_max_read is True
+
+
+async def test_reading_the_newsfeed_sends_the_position_of_a_channel_post():
+    client = FakeClient()
+    position = types.NewsfeedPosition(date=datetime.fromtimestamp(1700000000), chat_id=-9, message_id=7)
+
+    assert await pyrogram.Client.read_newsfeed(client, position, chat_folder_id=3) is True
+
+    sent = client.sent[0]
+    assert isinstance(sent, raw.functions.feed.ReadFeed)
+    assert (sent.filter_id, sent.max_position.id, sent.max_position.peer.channel_id) == (3, 7, 9)
+
+    with pytest.raises(pyrogram.errors.ChannelInvalid):
+        await pyrogram.Client.read_newsfeed(
+            client, types.NewsfeedPosition(date=datetime.now(), chat_id=5, message_id=1)
+        )
+
+
+async def test_recommended_posts_are_ranked_across_single_posts_and_groups(feed_posts):
+    answer = raw.types.feed.ForYouFeed(
+        items=[
+            raw.types.FeedItemMessage(message=_feed_post(1)),
+            raw.types.FeedItemInterestCategories(),
+            raw.types.FeedItemMessageGroup(messages=[_feed_post(2), _feed_post(3)]),
+            raw.types.FeedItemMessage(message=_feed_post(4)),
+        ],
+        chats=[],
+        users=[],
+        recommendation_id=77,
+    )
+    client = FakeClient([answer, answer])
+
+    feed = await pyrogram.Client.get_recommended_newsfeed(client, limit=10, refresh=True)
+
+    assert (client.sent[0].limit, client.sent[0].refresh, client.sent[0].query) == (10, True, None)
+    assert feed.recommendation_id == 77
+    assert [type(i) for i in feed.items] == [
+        types.NewsfeedItemMessage,
+        types.NewsfeedItemInterestCategories,
+        types.NewsfeedItemMessageAlbum,
+        types.NewsfeedItemMessage,
+    ]
+    assert (feed.items[0].recommendation_rank, feed.items[2].first_recommendation_rank) == (1, 2)
+    assert [m.id for m in feed.items[2].messages] == [2, 3]
+    assert feed.items[3].recommendation_rank == 4
+
+    await pyrogram.Client.search_recommended_newsfeed(client, "cats", limit=5)
+    assert (client.sent[1].query, client.sent[1].limit) == ("cats", 5)
+
+
+async def test_newsfeed_interests_are_read_and_set():
+    client = FakeClient([
+        raw.types.feed.InterestCategories(
+            categories=[
+                raw.types.feed.InterestCategory(id=1, title="Tech", emoji="x", emoji_document_id=99),
+                raw.types.feed.InterestCategory(id=2, title="Art"),
+            ],
+            selected=[2],
+        ),
+        raw.types.feed.InterestCategoriesNotModified(),
+        True,
+        True,
+        True,
+    ])
+
+    interests = await pyrogram.Client.get_newsfeed_interest_categories(client)
+    unchanged = await pyrogram.Client.get_newsfeed_interest_categories(client)
+
+    assert [(c.id, c.title, c.custom_emoji_id) for c in interests.categories] == [(1, "Tech", "99"), (2, "Art", None)]
+    assert interests.selected_category_ids == [2]
+    assert (unchanged.categories, unchanged.selected_category_ids) == ([], [])
+
+    assert await pyrogram.Client.set_newsfeed_interest_categories(client, [1, 2]) is True
+    assert client.sent[2].category_ids == [1, 2]
+
+    await pyrogram.Client.set_newsfeed_message_interest(client, -9, 4, True)
+    await pyrogram.Client.set_newsfeed_message_interest(client, -9, 4, False)
+    assert [type(q) for q in client.sent[3:]] == [raw.functions.feed.LikePost, raw.functions.feed.DislikePost]
+    assert (client.sent[3].peer.channel_id, client.sent[3].msg_id) == (9, 4)
+
+
+async def test_newsfeed_ads_are_parsed_with_their_placement():
+    ad = raw.types.SponsoredMessage(
+        random_id=b"ad",
+        url="https://example.com",
+        title="Title",
+        message="Body",
+        button_text="Open",
+        can_report=True,
+        color=raw.types.PeerColor(color=3, background_emoji_id=8),
+        min_display_duration=1,
+        max_display_duration=5,
+    )
+    client = FakeClient([
+        raw.types.messages.SponsoredMessages(messages=[ad], chats=[], users=[], posts_between=6),
+        raw.types.messages.SponsoredMessages(messages=[], chats=[], users=[], posts_between=6, first_after_posts=2),
+        raw.types.messages.SponsoredMessagesEmpty(),
+    ])
+
+    ads = await pyrogram.Client.get_newsfeed_sponsored_messages(client, for_recommendations=True)
+    placed = await pyrogram.Client.get_newsfeed_sponsored_messages(client)
+    empty = await pyrogram.Client.get_newsfeed_sponsored_messages(client)
+
+    assert client.sent[0].for_you is True
+    assert (ads.messages_before_first, ads.messages_between) == (6, 6)
+    assert (placed.messages_before_first, placed.messages_between) == (2, 6)
+    assert (empty.messages, empty.messages_before_first, empty.messages_between) == ([], 0, 0)
+
+    message = ads.messages[0]
+    assert (message.id, message.title, message.text, message.url, message.button_text) == (
+        b"ad", "Title", "Body", "https://example.com", "Open"
+    )
+    assert (message.is_recommended, message.can_be_reported) == (False, True)
+    assert (message.accent_color_id, message.background_custom_emoji_id) == (3, "8")
+    assert (message.entities, message.photo, message.media) == (None, None, None)
+    assert (message.min_display_duration, message.max_display_duration) == (1, 5)
+
+
+async def test_newsfeed_ads_are_viewed_clicked_and_reported():
+    client = FakeClient([
+        True,
+        True,
+        raw.types.channels.SponsoredMessageReportResultChooseOption(
+            title="Why?", options=[raw.types.SponsoredMessageReportOption(text="Spam", option=b"1")]
+        ),
+        raw.types.channels.SponsoredMessageReportResultAdsHidden(),
+        raw.types.channels.SponsoredMessageReportResultReported(),
+    ])
+
+    assert await pyrogram.Client.view_newsfeed_sponsored_message(client, b"ad") is True
+    assert await pyrogram.Client.click_newsfeed_sponsored_message(client, b"ad", is_media_click=True) is True
+    asked = await pyrogram.Client.report_newsfeed_sponsored_message(client, b"ad")
+    hidden = await pyrogram.Client.report_newsfeed_sponsored_message(client, b"ad", asked.options[0].id)
+    reported = await pyrogram.Client.report_newsfeed_sponsored_message(client, b"ad", b"1")
+
+    assert client.sent[0].random_id == b"ad"
+    assert (client.sent[1].media, client.sent[1].fullscreen) == (True, False)
+    assert (client.sent[2].option, client.sent[3].option) == (b"", b"1")
+    assert (asked.status, asked.title) == (enums.SponsoredMessageReportStatus.OPTION_REQUIRED, "Why?")
+    assert [(o.id, o.text) for o in asked.options] == [(b"1", "Spam")]
+    assert hidden.status == enums.SponsoredMessageReportStatus.ADS_HIDDEN
+    assert reported.status == enums.SponsoredMessageReportStatus.REPORTED
+
+
+async def test_a_bot_edits_its_profile_widget_data():
+    client = FakeClient([True, True])
+
+    assert await pyrogram.Client.edit_bot_profile_widget_data(client, "{}", cache_time=60) is True
+    assert await pyrogram.Client.edit_bot_profile_widget_chat_data(client, 5, "mine") is True
+
+    assert isinstance(client.sent[0], raw.functions.bots.EditProfileWidgetData)
+    assert (client.sent[0].public_data, client.sent[0].cache_time) == ("{}", 60)
+    assert isinstance(client.sent[1], raw.functions.bots.EditProfileWidgetChatData)
+    assert (client.sent[1].user_id.user_id, client.sent[1].chat_data) == (5, "mine")
+
+
+async def test_a_user_reads_and_queries_a_bot_profile_widget():
+    wallet = types.WidgetQueryWallet(address="UQme", amount="12", public_key="0a0b", state_init="AQI=")
+    client = FakeClient([
+        raw.types.messages.WidgetPublicData(hash=1, data="{}", period=30),
+        raw.types.messages.WidgetPublicDataNotModified(period=45),
+        raw.types.messages.BotWidgetQueryAnswer(result="done"),
+        raw.types.messages.BotWidgetQueryAnswer(),
+        raw.types.messages.BotWidgetQueryAnswer(),
+    ])
+
+    fresh = await pyrogram.Client.get_bot_profile_widget_public_data(client, 5)
+    same = await pyrogram.Client.get_bot_profile_widget_public_data(client, 5)
+
+    assert isinstance(client.sent[0], raw.functions.bots.GetProfileWidgetPublicData)
+    assert (fresh.data, fresh.poll_period, same.data, same.poll_period) == ("{}", 30, None, 45)
+
+    answers = [
+        await pyrogram.Client.get_bot_profile_widget_query_answer(client, 5, query_type, b"go")
+        for query_type in (
+            types.WidgetQueryTypeData(with_wallet=True),
+            types.WidgetQueryTypeSignData(wallet=wallet, sign_data="{}"),
+            types.WidgetQueryTypeSentTransaction(wallet=wallet, msg_hash="h"),
+        )
+    ]
+
+    assert answers == ["done", "", ""]
+    assert (client.sent[2].bot.user_id, client.sent[2].data, client.sent[2].query_type.with_wallet) == (5, b"go", True)
+    signed = client.sent[3].query_type
+    assert (signed.sign_data.data, signed.wallet.balance, signed.wallet.public_key, signed.wallet.state_init) == (
+        "{}", 12, b"\x0a\x0b", b"\x01\x02"
+    )
+    assert types.WidgetQueryWallet._parse(signed.wallet).state_init == "AQI="
+    assert client.sent[4].query_type.msg_hash == "h"
+    assert raw.types.WidgetQueryTypeSignData.read(BytesIO(signed.write()[4:])).wallet.address == "UQme"
+
+    with pytest.raises(NotImplementedError):
+        types.WidgetQueryType().write()
+
+
+async def test_ton_staking_is_read_and_prepared():
+    prepared = raw.types.wallet.StakingPrepared(destination="UQpool", value=9, body=b"b")
+    client = FakeClient([
+        raw.types.wallet.StakingInfo(
+            apr=0.1, staked=5, available=4, pending_ton=1, round_closes_at=1700000000, deposits_closed=True
+        ),
+        prepared,
+        prepared,
+        prepared,
+    ])
+
+    info = await pyrogram.Client.get_ton_wallet_staking_info(client)
+    stake = await pyrogram.Client.get_ton_wallet_stake_transaction(client, 2_000_000_000)
+    await pyrogram.Client.get_ton_wallet_stake_transaction(client, 7, stake_all=True)
+    await pyrogram.Client.get_ton_wallet_unstake_transaction(client, 7, withdraw_all=True)
+
+    assert (info.is_halted, info.are_deposits_closed, info.annual_rate) == (False, True, 0.1)
+    assert (info.staked_amount, info.available_amount, info.pending_amount) == (5, 4, 1)
+    assert info.round_close_date == utils.timestamp_to_datetime(1700000000)
+    assert (stake.destination_address, stake.gram_amount, stake.body) == ("UQpool", 9, b"b")
+    assert (client.sent[1].amount, client.sent[1].stake_all) == (2_000_000_000, False)
+    assert (client.sent[2].amount, client.sent[2].stake_all) == (0, True)
+    assert isinstance(client.sent[3], raw.functions.wallet.Unstake)
+    assert (client.sent[3].amount, client.sent[3].withdraw_all) == (0, True)

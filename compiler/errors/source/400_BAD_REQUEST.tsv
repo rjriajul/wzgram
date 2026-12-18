@@ -33,6 +33,7 @@ BOT_MISSING	This method can only be run by a bot
 BOT_ONESIDE_NOT_AVAIL	Bots can't pin messages for one side only in private chats
 BOT_PAYMENTS_DISABLED	This method can only be run by a bot
 BOT_POLLS_DISABLED	Sending polls by bots has been disabled
+BOT_PROFILE_WIDGET_NOT_FOUND	The bot has no profile widget
 BOT_RESPONSE_TIMEOUT	The bot did not answer to the callback query in time
 BOT_SCORE_NOT_MODIFIED	The bot score was not modified
 BROADCAST_ID_INVALID	The channel is invalid
@@ -375,4 +376,5 @@ WEBDOCUMENT_URL_EMPTY	The web document URL is empty
 WEBDOCUMENT_URL_INVALID	The web document URL is invalid
 WEBPAGE_CURL_FAILED	Telegram server could not fetch the provided URL
 WEBPAGE_MEDIA_EMPTY	The URL doesn't contain any valid media
+WIDGET_QUERY_NOT_ALLOWED	This widget does not accept queries
 YOU_BLOCKED_USER	You blocked this user

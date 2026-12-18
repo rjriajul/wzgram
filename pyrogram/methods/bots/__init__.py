@@ -25,6 +25,10 @@ from .answer_pre_checkout_query import AnswerPreCheckoutQuery
 from .answer_shipping_query import AnswerShippingQuery
 from .answer_web_app_query import AnswerWebAppQuery
 from .answer_widget_query import AnswerWidgetQuery
+from .edit_bot_profile_widget_chat_data import EditBotProfileWidgetChatData
+from .edit_bot_profile_widget_data import EditBotProfileWidgetData
+from .get_bot_profile_widget_public_data import GetBotProfileWidgetPublicData
+from .get_bot_profile_widget_query_answer import GetBotProfileWidgetQueryAnswer
 from .can_bot_send_message import CanBotSendMessage
 from .check_bot_username import CheckBotUsername
 from .create_bot import CreateBot
@@ -73,6 +77,10 @@ class Bots(
     AnswerShippingQuery,
     AnswerWebAppQuery,
     AnswerWidgetQuery,
+    EditBotProfileWidgetChatData,
+    EditBotProfileWidgetData,
+    GetBotProfileWidgetPublicData,
+    GetBotProfileWidgetQueryAnswer,
     CanBotSendMessage,
     CheckBotUsername,
     CreateBot,

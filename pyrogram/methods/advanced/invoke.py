@@ -128,6 +128,8 @@ NO_UPDATES_QUERY_NAMES = frozenset({
     "upload.SaveFilePart",
     "users.GetFullUser",
     "users.GetUsers",
+    "wallet.Stake",
+    "wallet.Unstake",
     "premium.GetMyBoosts",
     "premium.GetBoostsList",
     "premium.GetUserBoosts",

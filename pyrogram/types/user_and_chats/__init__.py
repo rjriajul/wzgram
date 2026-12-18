@@ -72,6 +72,7 @@ from .ton_nft_attribute import TonNftAttribute
 from .ton_wallet_card import TonWalletCard
 from .ton_wallet_card_sticker import TonWalletCardSticker
 from .ton_wallet_state import TonWalletState
+from .ton_wallet_staking import TonWalletStakingInfo, TonWalletStakingTransaction
 from .user import Link, User
 from .user_rating import UserRating
 from .no_paid_messages_token import NoPaidMessagesToken
@@ -147,6 +148,8 @@ __all__ = [
     "TonWalletCard",
     "TonWalletCardSticker",
     "TonWalletState",
+    "TonWalletStakingInfo",
+    "TonWalletStakingTransaction",
     "Link",
     "User",
     "UserRating",

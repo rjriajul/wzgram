@@ -55,6 +55,14 @@ class WidgetQueryWallet(Object):
         self.public_key = public_key
         self.state_init = state_init
 
+    def write(self) -> "raw.types.UserWallet":
+        return raw.types.UserWallet(
+            address=self.address,
+            balance=int(self.amount),
+            public_key=bytes.fromhex(self.public_key) if self.public_key is not None else None,
+            state_init=base64.b64decode(self.state_init) if self.state_init is not None else None,
+        )
+
     @staticmethod
     def _parse(wallet: "raw.types.UserWallet") -> "WidgetQueryWallet":
         return WidgetQueryWallet(

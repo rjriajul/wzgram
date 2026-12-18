@@ -247,6 +247,19 @@ Wallet
 
     {wallet}
 
+Newsfeed
+--------
+
+.. autosummary::
+    :nosignatures:
+
+    {newsfeed}
+
+.. toctree::
+    :hidden:
+
+    {newsfeed}
+
 Phone
 ------
 

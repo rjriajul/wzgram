@@ -198,6 +198,21 @@ from .suggested_post_parameters import SuggestedPostParameters
 from .suggested_post_price import SuggestedPostPrice, SuggestedPostPriceStar, SuggestedPostPriceTon
 from .suggested_post_refunded import SuggestedPostRefunded
 from .text_quote import TextQuote
+from .newsfeed import (
+    NewsfeedInterestCategories,
+    NewsfeedInterestCategory,
+    NewsfeedItemInterestCategories,
+    NewsfeedItemMessage,
+    NewsfeedItemMessageAlbum,
+    NewsfeedPosition,
+    NewsfeedRecommendations
+)
+from .newsfeed_sponsored_messages import (
+    NewsfeedSponsoredMessage,
+    NewsfeedSponsoredMessages,
+    SponsoredMessageReportOption,
+    SponsoredMessageReportResult
+)
 from .thumbnail import Thumbnail
 from .ton_connect_request import TonConnectRequest
 from .ton_wallet_transfer import TonWalletTransfer
@@ -416,6 +431,17 @@ __all__ = [
     "SuggestedPostPriceTon",
     "SuggestedPostRefunded",
     "TextQuote",
+    "NewsfeedInterestCategories",
+    "NewsfeedInterestCategory",
+    "NewsfeedItemInterestCategories",
+    "NewsfeedItemMessage",
+    "NewsfeedItemMessageAlbum",
+    "NewsfeedPosition",
+    "NewsfeedRecommendations",
+    "NewsfeedSponsoredMessage",
+    "NewsfeedSponsoredMessages",
+    "SponsoredMessageReportOption",
+    "SponsoredMessageReportResult",
     "Thumbnail",
     "TonConnectRequest",
     "TonWalletTransfer",

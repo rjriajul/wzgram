@@ -40,6 +40,7 @@ from .widget_query_type import (
     WidgetQueryTypeSignData,
 )
 from .widget_query_wallet import WidgetQueryWallet
+from .widget_public_data import WidgetPublicData
 from .chat_boost_updated import ChatBoostUpdated
 from .force_reply import ForceReply
 from .game_high_score import GameHighScore
@@ -87,6 +88,7 @@ __all__ = [
     "WidgetQueryTypeSentTransaction",
     "WidgetQueryTypeSignData",
     "WidgetQueryWallet",
+    "WidgetPublicData",
     "ChatBoostUpdated",
     "ForceReply",
     "GameHighScore",
