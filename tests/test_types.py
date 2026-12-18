@@ -220,6 +220,29 @@ class TestCommonProperties:
         obj.bind(None)
         assert obj._client is None
 
+    def test_object_bind_reaches_objects_in_containers(self):
+        client = object()
+        button = types.InlineKeyboardButton(text="hi", callback_data="x")
+        markup = types.InlineKeyboardMarkup(inline_keyboard=[[button]])
+
+        markup.bind(client)
+
+        assert markup._client is client
+        assert button._client is client
+
+    def test_object_bind_reaches_entities_and_survives_cycles(self):
+        client = object()
+        entity = types.MessageEntity(
+            type=enums.MessageEntityType.BOLD, offset=0, length=2
+        )
+        message = types.Message(id=1, text="hi", entities=types.List([entity]))
+        message.reply_to_message = message
+
+        message.bind(client)
+
+        assert message._client is client
+        assert entity._client is client
+
     def test_object_default_datetime(self):
         result = Object.default(datetime(2023, 6, 15))
         assert isinstance(result, str)
