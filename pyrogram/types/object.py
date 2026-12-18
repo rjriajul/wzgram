@@ -45,33 +45,24 @@ class Object:
                 The Client instance to bind this object with. Useful to re-enable bound methods after serializing and
                 deserializing Pyrogram objects with ``repr`` and ``eval``.
         """
-        self._bind(client, set())
+        seen = set()
+        stack = [self]
 
-    def _bind(self, client: "pyrogram.Client", seen: set):
-        # Objects can reference each other in a cycle, for example a message
-        # and the message it replies to, so remember where we have been.
-        if id(self) in seen:
-            return
+        while stack:
+            value = stack.pop()
 
-        seen.add(id(self))
-        self._client = client
+            if not isinstance(value, (Object, list, tuple, set, frozenset, dict)) or id(value) in seen:
+                continue
 
-        for value in self.__dict__.values():
-            self._bind_value(value, client, seen)
+            seen.add(id(value))
 
-    @staticmethod
-    def _bind_value(value, client: "pyrogram.Client", seen: set):
-        if isinstance(value, Object):
-            value._bind(client, seen)
-        elif isinstance(value, (list, tuple, set, frozenset)):
-            # Most nested objects live in a container: message entities in a
-            # List, keyboard buttons in a list of lists, and so on. Only
-            # looking at direct attributes left all of those unbound.
-            for item in value:
-                Object._bind_value(item, client, seen)
-        elif isinstance(value, dict):
-            for item in value.values():
-                Object._bind_value(item, client, seen)
+            if isinstance(value, Object):
+                value._client = client
+                stack.extend(value.__dict__.values())
+            elif isinstance(value, dict):
+                stack.extend(value.values())
+            else:
+                stack.extend(value)
 
     @staticmethod
     def default(obj: "Object"):
