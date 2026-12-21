@@ -202,7 +202,7 @@ def get_docstring_arg_type(t: str):
             return "``bool``"
         else:
             return f"``{t.lower()}``"
-    elif t == "TLObject" or t == "X":
+    elif t in ("Object", "TLObject", "X"):
         return "Any object from :obj:`~pyrogram.raw.types`"
     elif t == "!X":
         return "Any function from :obj:`~pyrogram.raw.functions`"
@@ -210,6 +210,16 @@ def get_docstring_arg_type(t: str):
         return "List of " + get_docstring_arg_type(t.split("<", 1)[1][:-1])
     else:
         return f":obj:`{t} <pyrogram.raw.base.{t}>`"
+
+
+def get_docstring_return_type(t: str):
+    if t.lower().startswith("vector"):
+        return "List of " + get_docstring_return_type(t.split("<", 1)[1][:-1])
+
+    if t not in CORE_TYPES and t in CORE_RETURN_TYPE_HINTS:
+        return f":obj:`~pyrogram.{CORE_RETURN_TYPE_HINTS[t]}`"
+
+    return get_docstring_arg_type(t)
 
 
 def get_references(t: str, kind: str):
@@ -544,7 +554,7 @@ def start(format: bool = False):
                      ("\n        ".join(docstring_args) if docstring_args else "No parameters required.\n")
 
         if c.section == "functions":
-            docstring += "\n    Returns:\n        " + get_docstring_arg_type(c.qualtype)
+            docstring += "\n    Returns:\n        " + get_docstring_return_type(c.qualtype)
         else:
             references, count = get_references(c.qualname, "constructors")
 
