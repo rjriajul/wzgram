@@ -30,7 +30,7 @@ import pytest
 import pyrogram
 from pyrogram import raw, enums, types, Client, utils
 from pyrogram.crypto import aes
-from pyrogram.errors import CDNFileHashMismatch, ServiceUnavailable
+from pyrogram.errors import CDNFileHashMismatch, IncompleteDownload, ServiceUnavailable
 from pyrogram.file_id import FileType, FileId
 from tests.e2e import FakeDC, document, make_client as make_e2e_client
 
@@ -130,18 +130,18 @@ class ShortAfterFirstSession(FakeSession):
 
 async def test_a_download_ends_when_its_workers_do(tmp_path):
     # every parallel worker retires on its first short part, so offsets are left
-    # unclaimed and the completion count never reaches the chunk count
+    # unclaimed and the completion count never reaches the chunk count; the
+    # download must still end, and as a failure since bytes are missing
     client = FakeClient([])
     client.session = ShortAfterFirstSession()
 
-    path = await asyncio.wait_for(
-        client.handle_download(
-            (file_id(), str(tmp_path), "out.bin", False, 20 * CHUNK, None, ())
-        ),
-        timeout=10,
-    )
-
-    assert path is not None
+    with pytest.raises(IncompleteDownload):
+        await asyncio.wait_for(
+            client.handle_download(
+                (file_id(), str(tmp_path), "out.bin", False, 20 * CHUNK, None, ())
+            ),
+            timeout=10,
+        )
 
 
 class BusySession(FakeSession):

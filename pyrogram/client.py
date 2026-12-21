@@ -50,9 +50,11 @@ from pyrogram.errors import (
     ChannelPrivate,
     FloodPremiumWait,
     FloodWait,
+    IncompleteDownload,
     InternalServerError,
     PersistentTimestampInvalid,
     PersistentTimestampOutdated,
+    RPCError,
     ServiceUnavailable,
     SessionPasswordNeeded,
     Unauthorized,
@@ -1335,6 +1337,12 @@ class Client(Methods):
                             )
                         except (ChannelPrivate, PersistentTimestampOutdated, PersistentTimestampInvalid, TimeoutError):
                             pass
+                        except (OSError, InternalServerError, ServiceUnavailable, FloodWait) as e:
+                            # one failed lookup must not drop the rest of the batch
+                            log.warning(
+                                '[%s] Could not fetch the channel difference for %s: %s',
+                                self.name, channel_id, e,
+                            )
                         else:
                             if not isinstance(diff, raw.types.updates.ChannelDifferenceEmpty):
                                 await self.fetch_peers(diff.users)
@@ -1360,13 +1368,17 @@ class Client(Methods):
                 )
             )
 
-            diff = await self.invoke(
-                raw.functions.updates.GetDifference(
-                    pts=updates.pts - updates.pts_count,
-                    date=updates.date,
-                    qts=-1
+            try:
+                diff = await self.invoke(
+                    raw.functions.updates.GetDifference(
+                        pts=updates.pts - updates.pts_count,
+                        date=updates.date,
+                        qts=-1
+                    )
                 )
-            )
+            except (RPCError, OSError) as e:
+                log.warning('[%s] Could not fetch the difference for a short message: %s', self.name, e)
+                return
 
             if diff.new_messages:
                 await self.dispatcher.enqueue_update(
@@ -1617,16 +1629,29 @@ class Client(Methods):
         if not in_memory and file_size > 0:
             file.truncate(file_size)
 
+        # the temp file is pre-sized, so its length says nothing about what
+        # arrived: on disk get_file counts what it writes, in memory every
+        # chunk is counted here
+        written = [0]
+
         try:
             # closed here and not whenever the generator is collected: a write that
             # fails mid-download would otherwise keep the transfer slot and its
             # read-ahead running past the error
             async with contextlib.aclosing(
-                self.get_file(file_id, file_size, 0, 0, progress, progress_args, _write_file=None if in_memory else file)
+                self.get_file(
+                    file_id, file_size, 0, 0, progress, progress_args,
+                    _write_file=None if in_memory else file,
+                    _written=None if in_memory else written,
+                )
             ) as chunks:
                 async for chunk in chunks:
                     if in_memory:
                         file.write(chunk)
+                        written[0] += len(chunk)
+
+            if 0 < file_size and written[0] < file_size:
+                raise IncompleteDownload(file_size, written[0])
         except BaseException as e:
             if not in_memory:
                 file.close()
@@ -1655,6 +1680,7 @@ class Client(Methods):
         progress: Optional[Callable] = None,
         progress_args: tuple = (),
         _write_file: object = None,
+        _written: Optional[List[int]] = None,
     ) -> AsyncGenerator[bytes, None]:
         async with self.get_file_semaphore:
             file_type = file_id.file_type
@@ -1885,6 +1911,9 @@ class Client(Methods):
                         if _write_mode:
                             write_at(_write_fd, chunk_data, offset)
                             buffer_slots.release()
+
+                            if _written is not None:
+                                _written[0] += len(chunk_data)
                         else:
                             received[offset] = chunk_data
 
@@ -1985,6 +2014,9 @@ class Client(Methods):
                             _write_file.seek(0)
                             _write_file.write(first_chunk)
 
+                            if _written is not None:
+                                _written[0] += len(first_chunk)
+
                         first_len = len(first_chunk)
                         first_chunk = None
 
@@ -2015,6 +2047,9 @@ class Client(Methods):
                             yield chunk
                             if _write_file is not None:
                                 _write_file.write(chunk)
+
+                                if _written is not None:
+                                    _written[0] += len(chunk)
                             current += 1
                             offset_bytes += chunk_size
 
@@ -2180,6 +2215,9 @@ class Client(Methods):
 
                             if _write_file is not None:
                                 _write_file.write(decrypted_chunk)
+
+                                if _written is not None:
+                                    _written[0] += len(decrypted_chunk)
 
                             yield decrypted_chunk
 

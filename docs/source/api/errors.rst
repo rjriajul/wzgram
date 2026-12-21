@@ -3,7 +3,7 @@ Errors
 
 Every error wzgram raises lives in ``pyrogram.errors``. They fall into three families: RPC
 errors that Telegram sent back, listener errors from :meth:`~pyrogram.Client.listen`, and
-low-level protocol errors from the MTProto session.
+low-level protocol errors from the MTProto session. One download error stands on its own.
 
 .. code-block:: python
 
@@ -97,3 +97,12 @@ Two ordinary Python errors are also load-bearing here, and the difference is del
     re-sends it on the new connection.
 -   ``TimeoutError`` — the request really did time out. It is never used for a dropped
     connection, so "Request timed out" keeps meaning what it says.
+
+Download errors
+---------------
+
+.. csv-table::
+    :header: Error, Raised when
+    :widths: 30 70
+
+    ``IncompleteDownload``, "a download ended with fewer bytes than the file's known size; nothing is saved, and ``expected`` and ``received`` hold the byte counts"

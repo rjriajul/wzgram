@@ -70,6 +70,25 @@ class CDNFileHashMismatch(SecurityError):
         super().__init__("A CDN file hash mismatch has occurred." if msg is None else msg)
 
 
+class IncompleteDownload(Exception):
+    """Raised when a download ends with fewer bytes than the file's known size.
+
+    Nothing is saved: a partial file on disk is removed.
+
+    Parameters:
+        expected (``int``):
+            The file size the download was expected to reach, in bytes.
+
+        received (``int``):
+            The number of bytes actually received.
+    """
+
+    def __init__(self, expected: int, received: int):
+        self.expected = expected
+        self.received = received
+        super().__init__(f"Download ended after {received} of {expected} bytes")
+
+
 class ListenerError(Exception):
     """Base class for listener errors."""
 

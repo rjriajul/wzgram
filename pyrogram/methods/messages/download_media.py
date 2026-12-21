@@ -206,6 +206,9 @@ class DownloadMedia:
 
         Raises:
             ValueError: if the message doesn't contain any downloadable media
+            IncompleteDownload: if the download ends with fewer bytes than the media's known size.
+                Nothing is saved and no partial file is left behind. With ``block=False`` the error
+                is logged instead of raised.
 
         Example:
             Download media to file
