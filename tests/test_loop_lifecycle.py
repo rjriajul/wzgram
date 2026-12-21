@@ -116,9 +116,11 @@ def app(monkeypatch):
 
 
 async def _wait_until(predicate, timeout=2):
-    async with asyncio.timeout(timeout):
+    async def poll():
         while not predicate():
             await asyncio.sleep(0.005)
+
+    await asyncio.wait_for(poll(), timeout)
 
 
 async def _exercise(app, tag):
