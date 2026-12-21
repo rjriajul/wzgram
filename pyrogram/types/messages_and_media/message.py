@@ -21,7 +21,7 @@ import logging
 from datetime import datetime
 from functools import partial
 from itertools import groupby
-from typing import BinaryIO, Callable, Dict, List, Match, Optional, SupportsIndex, Union
+from typing import BinaryIO, Callable, Dict, List, Match, Optional, SupportsIndex, Tuple, Union
 
 import pyrogram
 from pyrogram import enums, raw, types, utils
@@ -159,6 +159,9 @@ class Message(Object, Update):
 
         chat (:obj:`~pyrogram.types.Chat`, *optional*):
             Conversation the message belongs to.
+            None when the chat was not included in the data received with the message;
+            such messages are not cached, and their forum topic and replied message in the
+            same chat are not looked up.
 
         topic_message (``bool``, *optional*):
             True, if the message is a forum topic message.
@@ -1114,15 +1117,8 @@ class Message(Object, Update):
                 else:
                     users.update({i.id: i for i in r})
 
-        from_user = types.User._parse(client, users.get(from_id or peer_id))
         chat = types.Chat._parse(client, message, users, chats, is_chat=True)
-
-        if from_user:
-            sender_chat = None
-        elif (from_id or peer_id) == (peer_id or from_id):
-            sender_chat = chat
-        else:
-            sender_chat = types.Chat._parse(client, message, users, chats, is_chat=False)
+        from_user, sender_chat = Message._resolve_sender(client, message, users, chats, chat)
 
         action = message.action
 
@@ -1223,7 +1219,7 @@ class Message(Object, Update):
         elif isinstance(action, raw.types.MessageActionChannelCreate):
             service_type = enums.MessageServiceType.CHANNEL_CHAT_CREATED
 
-            if chat.type == enums.ChatType.SUPERGROUP:
+            if chat is not None and chat.type == enums.ChatType.SUPERGROUP:
                 supergroup_chat_created = True
                 service_type = enums.MessageServiceType.SUPERGROUP_CHAT_CREATED
             else:
@@ -1469,7 +1465,7 @@ class Message(Object, Update):
             service_type = enums.MessageServiceType.PAID_MESSAGES_REFUNDED
             paid_messages_refunded = types.PaidMessagesRefunded._parse(action)
         elif isinstance(action, raw.types.MessageActionPaidMessagesPrice):
-            if chat.type == enums.ChatType.PRIVATE:
+            if chat is not None and chat.type == enums.ChatType.PRIVATE:
                 service_type = enums.MessageServiceType.DIRECT_MESSAGE_PRICE_CHANGED
                 direct_message_price_changed = types.DirectMessagePriceChanged._parse(action)
             else:
@@ -1497,7 +1493,9 @@ class Message(Object, Update):
                 new_chat_members = [types.User._parse(client, users[joined_peer_id])]
         elif isinstance(action, raw.types.MessageActionGramTransfer):
             service_type = enums.MessageServiceType.TON_WALLET_TRANSFER
-            ton_wallet_transfer = types.TonWalletTransfer._parse(client, action, users.get(from_id or peer_id))
+            ton_wallet_transfer = types.TonWalletTransfer._parse(
+                client, action, users.get(from_user.id) if from_user else None
+            )
         elif isinstance(action, raw.types.MessageActionWalletTonConnectRequest):
             service_type = enums.MessageServiceType.TON_CONNECT_REQUEST
             ton_connect_request = types.TonConnectRequest._parse(action)
@@ -1617,7 +1615,8 @@ class Message(Object, Update):
             parsed_message.service = enums.MessageServiceType.POLL_OPTION_DELETED
             parsed_message.poll_option_deleted = await types.PollOptionDeleted._parse(client, parsed_message.reply_to_message, action)
 
-        client.message_cache[(parsed_message.chat.id, parsed_message.id)] = parsed_message
+        if parsed_message.chat is not None:
+            client.message_cache[(parsed_message.chat.id, parsed_message.id)] = parsed_message
 
         return parsed_message
 
@@ -1655,18 +1654,11 @@ class Message(Object, Update):
 
         # read once: each of these is asked for twice below, and for an ordinary
         # message all of them are absent
-        guest_caller_id = utils.get_raw_peer_id(message.guestchat_via_from)
+        guest_caller = message.guestchat_via_from
         business_bot_id = getattr(message, "via_business_bot_id", None)
 
-        from_user = types.User._parse(client, users.get(from_id or peer_id))
         chat = types.Chat._parse(client, message, users, chats, is_chat=True)
-
-        if from_user:
-            sender_chat = None
-        elif (from_id or peer_id) == (peer_id or from_id):
-            sender_chat = chat
-        else:
-            sender_chat = types.Chat._parse(client, message, users, chats, is_chat=False)
+        from_user, sender_chat = Message._resolve_sender(client, message, users, chats, chat)
 
         entities = types.List(
             filter(
@@ -1788,12 +1780,12 @@ class Message(Object, Update):
             repeat_period=message.schedule_repeat_period,
             summary_language_code=message.summary_from_language,
             guest_bot_caller_user=(
-                types.User._parse(client, users.get(guest_caller_id))
-                if guest_caller_id is not None else None
+                types.User._parse(client, users.get(guest_caller.user_id))
+                if isinstance(guest_caller, raw.types.PeerUser) else None
             ),
             guest_bot_caller_chat=(
-                types.Chat._parse_chat(client, chats.get(guest_caller_id))
-                if guest_caller_id is not None else None
+                types.Chat._parse_dialog(client, guest_caller, {}, chats)
+                if guest_caller is not None and not isinstance(guest_caller, raw.types.PeerUser) else None
             ),
             raw=message,
             client=client,
@@ -1831,8 +1823,12 @@ class Message(Object, Update):
                 topics.get(parsed_message.message_thread_id), users=users, chats=chats
             )
 
-            if parsed_message.topic:
+            if parsed_message.topic and parsed_message.chat is not None:
                 client.topic_cache[(parsed_message.chat.id, parsed_message.topic.id)] = parsed_message.topic
+
+        if parsed_message.chat is None:
+            # Without the chat there is no cache key and no forum to look topics up in
+            return parsed_message
 
         if not parsed_message.topic and parsed_message.chat.is_forum:
             await Message._parse_forum_topic(client, parsed_message)
@@ -1860,6 +1856,33 @@ class Message(Object, Update):
             client.message_cache[(parsed_message.chat.id, parsed_message.id)] = parsed_message
 
         return parsed_message
+
+    @staticmethod
+    def _resolve_sender(
+        client: "pyrogram.Client",
+        message: Union["raw.types.Message", "raw.types.MessageService"],
+        users: Dict[int, "raw.base.User"],
+        chats: Dict[int, "raw.base.Chat"],
+        chat: Optional["types.Chat"]
+    ) -> Tuple[Optional["types.User"], Optional["types.Chat"]]:
+        """Resolve the sender of a message as either a user or a chat.
+
+        The peer type of the sender picks the source: a user peer is looked up in ``users`` only,
+        a group or channel peer in ``chats`` only. A user sender missing from ``users`` gives
+        no sender at all rather than falling back to a chat that shares the raw id.
+
+        Returns:
+            ``tuple``: ``(from_user, sender_chat)``.
+        """
+        sender_peer = message.from_id or message.peer_id
+
+        if isinstance(sender_peer, raw.types.PeerUser):
+            return types.User._parse(client, users.get(sender_peer.user_id)), None
+
+        if message.from_id is None or utils.get_peer_id(message.from_id) == utils.get_peer_id(message.peer_id):
+            return None, chat
+
+        return None, types.Chat._parse(client, message, users, chats, is_chat=False)
 
     @staticmethod
     async def _parse_forum_topic(client: "pyrogram.Client", parsed_message: "Message"):
@@ -2078,7 +2101,7 @@ class Message(Object, Update):
         raw_reply_to_message: Optional["raw.base.Message"] = None
     ):
         if isinstance(message.reply_to, raw.types.MessageReplyHeader) and message.reply_to.reply_to_ephemeral:
-            if replies:
+            if replies and parsed_message.chat is not None:
                 replied = client.message_cache[
                     (parsed_message.chat.id, "ephemeral", message.reply_to.reply_to_msg_id)
                 ]
@@ -2109,24 +2132,35 @@ class Message(Object, Update):
                     replies=0
                 )
             elif replies:
+                # A reply looked up by message id needs that id; a reply in the
+                # message's own chat needs the chat. Without them the message
+                # gets no reply_to_message.
+                key = None
+                reply_to_msg_id = message.reply_to.reply_to_msg_id
+
                 if message.reply_to.reply_to_peer_id:
-                    key = (utils.get_peer_id(message.reply_to.reply_to_peer_id), message.reply_to.reply_to_msg_id)
-                    reply_to_params = {"chat_id": key[0], 'message_ids': key[1]}
+                    if reply_to_msg_id is not None:
+                        key = (utils.get_peer_id(message.reply_to.reply_to_peer_id), reply_to_msg_id)
+                        reply_to_params = {"chat_id": key[0], 'message_ids': key[1]}
+                elif parsed_message.chat is None:
+                    pass
                 elif isinstance(message, raw.types.EphemeralMessage):
-                    key = (parsed_message.chat.id, parsed_message.reply_to_message_id)
-                    reply_to_params = {"chat_id": key[0], "message_ids": key[1]}
+                    if reply_to_msg_id is not None:
+                        key = (parsed_message.chat.id, reply_to_msg_id)
+                        reply_to_params = {"chat_id": key[0], "message_ids": key[1]}
                 else:
                     key = (parsed_message.chat.id, parsed_message.reply_to_message_id)
                     reply_to_params = {'chat_id': key[0], 'reply_to_message_ids': message.id}
 
-                parsed_message.reply_to_message = _without_reply(client.message_cache[key])
+                if key is not None:
+                    parsed_message.reply_to_message = _without_reply(client.message_cache[key])
 
-                if client.fetch_replies and not parsed_message.reply_to_message:
-                    with contextlib.suppress(ChannelPrivate, ChannelInvalid, MessageIdsEmpty):
-                        parsed_message.reply_to_message = await client.get_messages(
-                            replies=replies - 1,
-                            **reply_to_params
-                        )
+                    if client.fetch_replies and not parsed_message.reply_to_message:
+                        with contextlib.suppress(ChannelPrivate, ChannelInvalid, MessageIdsEmpty):
+                            parsed_message.reply_to_message = await client.get_messages(
+                                replies=replies - 1,
+                                **reply_to_params
+                            )
 
             if message.reply_to.forum_topic:
                 parsed_message.topic_message = True
@@ -2278,9 +2312,6 @@ class Message(Object, Update):
                 **media_fields
             )
 
-            if chat is None:
-                return parsed_message
-
             if message.reply_to:
                 parsed_message = await types.Message.__parse_reply(
                     client=client,
@@ -2290,6 +2321,9 @@ class Message(Object, Update):
                     chats=chats,
                     replies=replies,
                 )
+
+            if chat is None:
+                return parsed_message
 
             if chat.is_forum and message.top_msg_id:
                 parsed_message.topic_message = True

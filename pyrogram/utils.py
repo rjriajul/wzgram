@@ -217,7 +217,12 @@ async def parse_messages(
                 if isinstance(m, raw.types.MessageEmpty):
                     continue
 
-                if m.reply_to and isinstance(m.reply_to, raw.types.MessageReplyHeader):
+                # A header without a message id (e.g. only an external reply or a quote)
+                # has no replied message to fetch
+                if (
+                    m.reply_to and isinstance(m.reply_to, raw.types.MessageReplyHeader)
+                    and m.reply_to.reply_to_msg_id is not None
+                ):
                     messages_with_replies[m.id] = m.reply_to
 
                 if m.reply_to and isinstance(m.reply_to, raw.types.MessageReplyStoryHeader):
@@ -225,23 +230,32 @@ async def parse_messages(
 
             if messages_with_replies:
                 # We need a chat id, but some messages might be empty (no chat attribute available)
-                # Scan until we find a message with a chat available (there must be one, because we are fetching replies)
+                # Scan until we find a message with a chat available. There is none when the chat
+                # was missing from the response; replies in that chat are then not fetched.
                 chat_id = next((m.chat.id for m in parsed_messages if m.chat), 0)
 
                 is_all_replies_in_same_chat = not any(m.reply_to_peer_id for m in messages_with_replies.values())
                 reply_messages: List["types.Message"] = []
 
                 if is_all_replies_in_same_chat:
-                    reply_messages = await client.get_messages(
-                        chat_id=chat_id,
-                        reply_to_message_ids=list(messages_with_replies.keys()),
-                        replies=replies - 1
-                    )
+                    if chat_id:
+                        reply_messages = await client.get_messages(
+                            chat_id=chat_id,
+                            reply_to_message_ids=list(messages_with_replies.keys()),
+                            replies=replies - 1
+                        )
                 else:
                     for reply_header in messages_with_replies.values():
+                        if getattr(reply_header, "reply_to_peer_id", None):
+                            reply_chat_id = get_peer_id(reply_header.reply_to_peer_id)
+                        elif chat_id:
+                            reply_chat_id = chat_id
+                        else:
+                            continue
+
                         reply_messages.append(
                             await client.get_messages(
-                                chat_id=get_peer_id(reply_header.reply_to_peer_id) if getattr(reply_header, "reply_to_peer_id", None) else chat_id,
+                                chat_id=reply_chat_id,
                                 message_ids=reply_header.reply_to_msg_id,
                                 replies=replies - 1
                             )
