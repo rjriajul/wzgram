@@ -83,7 +83,10 @@ class Location(Object):
             return Location._parse_chat(geo_point)
 
     @staticmethod
-    def _parse_chat(location: "raw.types.ChannelLocation") -> "Location":
+    def _parse_chat(location: "raw.types.ChannelLocation") -> Optional["Location"]:
+        if not isinstance(location.geo_point, raw.types.GeoPoint):
+            return None
+
         return Location(
             longitude=location.geo_point.long,
             latitude=location.geo_point.lat,

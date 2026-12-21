@@ -247,9 +247,10 @@ class Story(Object, Update):
         else:
             raise ValueError(f"Invalid peer type: {type(peer)}")
 
-        from_user = types.User._parse(client, users.get(peer_id, None))
-        sender_chat = types.Chat._parse_channel_chat(client, chats[peer_id]) if not from_user else None
-        chat = sender_chat if not from_user else types.Chat._parse_user_chat(client, users.get(peer_id, None))
+        is_user_peer = not hasattr(peer, "channel_id")
+        from_user = types.User._parse(client, users.get(peer_id, None)) if is_user_peer else None
+        sender_chat = types.Chat._parse_channel_chat(client, chats.get(peer_id, None)) if not is_user_peer else None
+        chat = sender_chat if not is_user_peer else types.Chat._parse_user_chat(client, users.get(peer_id, None))
 
         if isinstance(story, raw.types.StoryItemDeleted):
             return Story(client=client, id=story.id, deleted=True, from_user=from_user, sender_chat=sender_chat, chat=chat)

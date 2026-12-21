@@ -26,7 +26,7 @@ class BotVerification(Object):
     """Information about bot verification.
 
     Parameters:
-        bot (:obj:`~pyrogram.types.User`):
+        bot (:obj:`~pyrogram.types.User`, *optional*):
             Bot that is verified this user.
 
         custom_emoji_id (``str``):
@@ -39,10 +39,12 @@ class BotVerification(Object):
     def __init__(
         self,
         *,
-        bot: int,
+        bot: Optional["types.User"] = None,
         custom_emoji_id: str,
-        description: str
+        description: Optional[str] = None
     ):
+        super().__init__()
+
         self.bot = bot
         self.custom_emoji_id = custom_emoji_id
         self.description = description

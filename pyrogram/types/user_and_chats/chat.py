@@ -1067,6 +1067,7 @@ class Chat(Object):
             title=community.title,
             is_creator=getattr(community, "creator", None),
             is_min=getattr(community, "min", None),
+            is_banned=True if isinstance(community, raw.types.CommunityForbidden) else None,
             dc_id=getattr(getattr(community, "photo", None), "dc_id", None),
             raw=community,
             client=client
@@ -1076,7 +1077,7 @@ class Chat(Object):
     def _parse_chat(client, chat: Union[raw.types.Chat, raw.types.User, raw.types.Channel, raw.types.Community]) -> Optional["Chat"]:
         if isinstance(chat, (raw.types.Chat, raw.types.ChatForbidden, raw.types.ChatEmpty)):
             return Chat._parse_chat_chat(client, chat)
-        elif isinstance(chat, raw.types.User):
+        elif isinstance(chat, (raw.types.User, raw.types.UserEmpty)):
             return Chat._parse_user_chat(client, chat)
         elif isinstance(chat, raw.types.Community):
             return Chat._parse_community_chat(client, chat)

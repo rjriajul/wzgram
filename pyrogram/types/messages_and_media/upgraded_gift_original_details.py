@@ -57,6 +57,18 @@ class UpgradedGiftOriginalDetails(Object):
         self.date = date
 
     @staticmethod
+    def _parse_peer(client, peer: "raw.base.Peer", users: dict, chats: dict) -> Optional["types.Chat"]:
+        if peer is None:
+            return None
+
+        peer_id = utils.get_raw_peer_id(peer)
+
+        if isinstance(peer, raw.types.PeerUser):
+            return types.Chat._parse_user_chat(client, users.get(peer_id))
+
+        return types.Chat._parse_chat(client, chats.get(peer_id)) if peer_id in chats else None
+
+    @staticmethod
     async def _parse(
         client,
         attr: "raw.types.StarGiftAttributeOriginalDetails",
@@ -67,8 +79,8 @@ class UpgradedGiftOriginalDetails(Object):
         recipient_id = utils.get_raw_peer_id(attr.recipient_id)
 
         return UpgradedGiftOriginalDetails(
-            sender=types.User._parse(client, users.get(sender_id) or chats.get(sender_id)),
-            receiver=types.User._parse(client, users.get(recipient_id) or chats.get(recipient_id)),
+            sender=UpgradedGiftOriginalDetails._parse_peer(client, attr.sender_id, users, chats),
+            receiver=UpgradedGiftOriginalDetails._parse_peer(client, attr.recipient_id, users, chats),
             text=types.FormattedText._parse(client, attr.message),
             date=utils.timestamp_to_datetime(attr.date),
         )

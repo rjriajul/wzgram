@@ -22,7 +22,7 @@ from typing import Dict, List, Type, Optional
 import pyrogram
 from pyrogram import enums, raw, types, utils
 from pyrogram.errors import StickersetInvalid
-from pyrogram.file_id import FileId, FileType, FileUniqueId, FileUniqueType
+from pyrogram.file_id import FileId, FileType, FileUniqueId, FileUniqueType, ThumbnailSource
 
 from ..object import Object
 
@@ -225,11 +225,16 @@ class Sticker(Object):
 
             premium_animation = Sticker(
                 file_id=FileId(
-                    file_type=FileType.STICKER,
+                    file_type=FileType.THUMBNAIL,
                     dc_id=sticker.dc_id,
                     media_id=sticker.id,
                     access_hash=sticker.access_hash,
                     file_reference=sticker.file_reference,
+                    thumbnail_file_type=FileType.THUMBNAIL,
+                    thumbnail_source=ThumbnailSource.THUMBNAIL,
+                    thumbnail_size=main.type,
+                    volume_id=0,
+                    local_id=0
                 ).encode(),
                 file_unique_id=FileUniqueId(
                     file_unique_type=FileUniqueType.DOCUMENT,

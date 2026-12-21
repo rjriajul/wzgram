@@ -195,7 +195,8 @@ class Poll(Object, Update):
                             types.Chat._parse_chat(
                                 client,
                                 users.get(utils.get_raw_peer_id(voter_peer))
-                                or chats.get(utils.get_raw_peer_id(voter_peer)),
+                                if isinstance(voter_peer, raw.types.PeerUser)
+                                else chats.get(utils.get_raw_peer_id(voter_peer)),
                             )
                             for voter_peer in result.recent_voters
                         ]
@@ -204,10 +205,10 @@ class Poll(Object, Update):
                     else None,
                     added_by_user=types.User._parse(
                         client, users.get(utils.get_raw_peer_id(answer.added_by))
-                    ),
+                    ) if isinstance(answer.added_by, raw.types.PeerUser) else None,
                     added_by_chat=types.Chat._parse_chat(
                         client, chats.get(utils.get_raw_peer_id(answer.added_by))
-                    ),
+                    ) if isinstance(answer.added_by, (raw.types.PeerChat, raw.types.PeerChannel)) else None,
                     addition_date=utils.timestamp_to_datetime(getattr(answer, "date", None)),
                     client=client,
                 )
