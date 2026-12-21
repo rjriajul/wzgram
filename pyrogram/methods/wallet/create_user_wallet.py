@@ -19,6 +19,7 @@
 from typing import Optional, Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw, types
 
 
@@ -48,7 +49,7 @@ class CreateUserWallet:
         r = await self.invoke(
             raw.functions.wallet.GetUserAddresses(
                 force=True,
-                id=[await self.resolve_peer(user_id)],
+                id=[utils.input_peer_to_input_user(await self.resolve_peer(user_id))],
                 addresses=[]
             )
         )

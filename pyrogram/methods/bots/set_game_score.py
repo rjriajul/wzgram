@@ -90,7 +90,7 @@ class SetGameScore:
                 self, unpacked.dc_id,
                 raw.functions.messages.SetInlineGameScore(
                     id=unpacked,
-                    user_id=await self.resolve_peer(user_id),
+                    user_id=utils.input_peer_to_input_user(await self.resolve_peer(user_id)),
                     score=score,
                     force=force if force is not None else None,
                     edit_message=not disable_edit_message or None
@@ -102,7 +102,7 @@ class SetGameScore:
                     peer=await self.resolve_peer(chat_id),
                     score=score,
                     id=message_id,
-                    user_id=await self.resolve_peer(user_id),
+                    user_id=utils.input_peer_to_input_user(await self.resolve_peer(user_id)),
                     force=force if force is not None else None,
                     edit_message=not disable_edit_message or None
                 )

@@ -20,6 +20,7 @@ from typing import Union
 from urllib.parse import parse_qs, urlparse
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw, types
 
 
@@ -52,7 +53,7 @@ class ImportNoPaidMessagesToken:
 
         r = await self.invoke(
             raw.functions.contacts.ImportNoPaidMessagesToken(
-                user_id=await self.resolve_peer(user_id),
+                user_id=utils.input_peer_to_input_user(await self.resolve_peer(user_id)),
                 token=token
             )
         )

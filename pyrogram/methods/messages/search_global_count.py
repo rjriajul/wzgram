@@ -19,6 +19,7 @@
 from typing import Optional, Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw, enums
 
 
@@ -79,7 +80,7 @@ class SearchGlobalCount:
                 groups_only=groups_only if groups_only is not None else None,
                 users_only=users_only if users_only is not None else None,
                 folder_id=folder_id,
-                community=await self.resolve_peer(community) if community is not None else None
+                community=utils.input_peer_to_input_channel(await self.resolve_peer(community)) if community is not None else None
             )
         )
 

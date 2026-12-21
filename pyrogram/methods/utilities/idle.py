@@ -20,9 +20,13 @@ import asyncio
 import logging
 import os
 import signal
+import weakref
 from signal import signal as signal_fn, SIGINT, SIGTERM, SIGABRT
 
 log = logging.getLogger(__name__)
+
+# Clients between start() and stop(); idle() brings them to the loop it runs on
+started_clients: "weakref.WeakSet" = weakref.WeakSet()
 
 # Signal number to name
 signals = {
@@ -45,6 +49,9 @@ async def idle():
 
     Once a signal is received (e.g.: from CTRL+C) the function will terminate and your main script will continue.
     Don't forget to call :meth:`~pyrogram.Client.stop` for each running client before the script ends.
+
+    Clients started on another event loop that is no longer running, e.g. in an earlier :func:`asyncio.run`,
+    move to the loop this function runs on and receive their updates there.
 
     Example:
         .. code-block:: python
@@ -73,6 +80,9 @@ async def idle():
 
             asyncio.run(main())
     """
+    for client in list(started_clients):
+        client._follow_running_loop()
+
     task = None
 
     def signal_handler(signum, __):

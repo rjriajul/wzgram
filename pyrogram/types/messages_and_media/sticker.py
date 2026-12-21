@@ -246,7 +246,7 @@ class Sticker(Object):
                 is_animated=None,
                 is_video=None,
                 file_size=main.size,
-                file_name=f"Mask{file_name}",
+                file_name=f"{file_name.rsplit('.', 1)[0]}_effect.tgs" if file_name else None,
                 mime_type="application/x-tgsticker",
                 raw=main
             )

@@ -19,7 +19,7 @@
 from typing import List, Union
 
 import pyrogram
-from pyrogram import raw
+from pyrogram import raw, utils
 
 
 class ReorderActiveUsernames:
@@ -70,13 +70,13 @@ class ReorderActiveUsernames:
         elif isinstance(peer, (raw.types.InputPeerUser, raw.types.InputPeerUserFromMessage)):
             return bool(
                 await self.invoke(
-                    raw.functions.bots.ReorderUsernames(bot=peer, order=usernames)
+                    raw.functions.bots.ReorderUsernames(bot=utils.input_peer_to_input_user(peer), order=usernames)
                 )
             )
         elif isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
             return bool(
                 await self.invoke(
-                    raw.functions.channels.ReorderUsernames(channel=peer, order=usernames)
+                    raw.functions.channels.ReorderUsernames(channel=utils.input_peer_to_input_channel(peer), order=usernames)
                 )
             )
         else:

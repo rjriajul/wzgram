@@ -85,7 +85,7 @@ class BanChatMember:
         if isinstance(chat_peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
             r = await self.invoke(
                 raw.functions.channels.EditBanned(
-                    channel=chat_peer,
+                    channel=utils.input_peer_to_input_channel(chat_peer),
                     participant=user_peer,
                     banned_rights=raw.types.ChatBannedRights(
                         until_date=utils.datetime_to_timestamp(until_date),
@@ -104,7 +104,7 @@ class BanChatMember:
             if revoke_messages:
                 await self.invoke(
                     raw.functions.channels.DeleteParticipantHistory(
-                        channel=chat_peer,
+                        channel=utils.input_peer_to_input_channel(chat_peer),
                         participant=user_peer
                     )
                 )
@@ -112,7 +112,7 @@ class BanChatMember:
             r = await self.invoke(
                 raw.functions.messages.DeleteChatUser(
                     chat_id=chat_peer.chat_id,
-                    user_id=user_peer,
+                    user_id=utils.input_peer_to_input_user(user_peer),
                     revoke_history=revoke_messages
                 )
             )

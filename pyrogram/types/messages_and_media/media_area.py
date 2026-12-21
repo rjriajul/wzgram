@@ -19,7 +19,7 @@
 from typing import Optional, Union
 
 import pyrogram
-from pyrogram import enums, raw, types
+from pyrogram import enums, raw, types, utils
 from pyrogram.errors import ChannelInvalid, ChannelPrivate
 
 from ..object import Object
@@ -243,7 +243,7 @@ class MediaArea(Object):
         if self.type == enums.MediaAreaType.POST:
             return raw.types.InputMediaAreaChannelPost(
                 coordinates=coordinates,
-                channel=await client.resolve_peer(self.sender_chat.id),
+                channel=utils.input_peer_to_input_channel(await client.resolve_peer(self.sender_chat.id)),
                 msg_id=self.message_id
             )
         elif self.type == enums.MediaAreaType.LOCATION:

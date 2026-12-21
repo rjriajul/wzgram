@@ -19,6 +19,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -52,7 +53,7 @@ class CheckUsername:
         if isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
             r = await self.invoke(
                 raw.functions.channels.CheckUsername(
-                    channel=peer,
+                    channel=utils.input_peer_to_input_channel(peer),
                     username=username
                 )
             )

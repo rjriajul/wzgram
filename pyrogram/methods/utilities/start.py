@@ -22,6 +22,8 @@ import logging
 import pyrogram
 from pyrogram import raw
 
+from .idle import started_clients
+
 log = logging.getLogger(__name__)
 
 
@@ -83,4 +85,5 @@ class Start:
 
             raise
         else:
+            started_clients.add(self)
             return self

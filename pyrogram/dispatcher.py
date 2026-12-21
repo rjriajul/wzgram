@@ -386,16 +386,40 @@ class Dispatcher:
         self.update_parsers = {key: value for key_tuple, value in self.update_parsers.items() for key in key_tuple}
 
     def _rebuild_loop_bound_state(self):
-        """Move the update queue to the loop the client now runs on.
+        """Move the update queue, and the workers reading it, to the loop the client now runs on.
 
-        Called by the client when it connects on a new loop, before any update can
-        arrive; whatever is still queued moves across.
+        Called by the client when it first runs on a new loop, before any update is
+        queued there; whatever is still queued moves across. Workers of a started
+        dispatcher are dropped on the loop they ran on, cancelled there if it is
+        still open and never awaited from here, and as many start on this loop.
         """
         old = self.updates_queue
         self.updates_queue = asyncio.Queue(maxsize=old.maxsize)
 
         while not old.empty():
             self.updates_queue.put_nowait(old.get_nowait())
+
+        started = bool(self.handler_worker_tasks)
+
+        for task in (*self.handler_worker_tasks, *self.relief_workers):
+            if not utils.left_on_another_loop(task):
+                task.cancel()
+
+        self.handler_worker_tasks.clear()
+        self.relief_workers.clear()
+        self.relief_capped = False
+        self.locks_list.clear()
+        self.parked = 0
+
+        if started:
+            for i in range(self.client.workers):
+                self.locks_list.append(asyncio.Lock())
+
+                self.handler_worker_tasks.append(
+                    asyncio.create_task(self.handler_worker(self.locks_list[-1]))
+                )
+
+            log.info("Moved %s HandlerTasks to a new event loop", self.client.workers)
 
     async def enqueue_update(self, update, users, chats) -> bool:
         """Hand an update to the workers, waiting for room. Returns False if dropped."""

@@ -19,6 +19,7 @@
 from typing import Union, Optional
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 from pyrogram import types
 
@@ -44,7 +45,7 @@ class GetChatMenuButton:
         if chat_id:
             r = await self.invoke(
                 raw.functions.bots.GetBotMenuButton(
-                    user_id=await self.resolve_peer(chat_id),
+                    user_id=utils.input_peer_to_input_user(await self.resolve_peer(chat_id)),
                 )
             )
         else:

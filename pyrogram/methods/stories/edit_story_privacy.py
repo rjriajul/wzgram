@@ -19,7 +19,7 @@
 from typing import List, Union, Optional
 
 import pyrogram
-from pyrogram import enums, raw, types
+from pyrogram import enums, raw, types, utils
 
 class EditStoryPrivacy:
     async def edit_story_privacy(
@@ -82,17 +82,17 @@ class EditStoryPrivacy:
         if privacy == enums.StoriesPrivacyRules.PUBLIC:
             privacy_rules.append(raw.types.InputPrivacyValueAllowAll())
             if disallowed_users:
-                users = [await self.resolve_peer(user_id) for user_id in disallowed_users]
+                users = [utils.input_peer_to_input_user(await self.resolve_peer(user_id)) for user_id in disallowed_users]
                 privacy_rules.append(raw.types.InputPrivacyValueDisallowUsers(users=users))
         elif privacy == enums.StoriesPrivacyRules.CONTACTS:
             privacy_rules = [raw.types.InputPrivacyValueAllowContacts()]
             if disallowed_users:
-                users = [await self.resolve_peer(user_id) for user_id in disallowed_users]
+                users = [utils.input_peer_to_input_user(await self.resolve_peer(user_id)) for user_id in disallowed_users]
                 privacy_rules.append(raw.types.InputPrivacyValueDisallowUsers(users=users))
         elif privacy == enums.StoriesPrivacyRules.CLOSE_FRIENDS:
             privacy_rules = [raw.types.InputPrivacyValueAllowCloseFriends()]
             if allowed_users:
-                users = [await self.resolve_peer(user_id) for user_id in allowed_users]
+                users = [utils.input_peer_to_input_user(await self.resolve_peer(user_id)) for user_id in allowed_users]
                 privacy_rules.append(raw.types.InputPrivacyValueAllowUsers(users=users))
         elif privacy == enums.StoriesPrivacyRules.SELECTED_USERS:
             _allowed_users = []
@@ -102,14 +102,14 @@ class EditStoryPrivacy:
                 for user in allowed_users:
                     peer = await self.resolve_peer(user)
                     if isinstance(peer, (raw.types.InputPeerUser, raw.types.InputPeerUserFromMessage)):
-                        _allowed_users.append(peer)
+                        _allowed_users.append(utils.input_peer_to_input_user(peer))
                     elif isinstance(
                         peer,
                         (raw.types.InputPeerChat, raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)
                     ):
-                        _allowed_chats.append(peer)
+                        _allowed_chats.append(peer.chat_id if isinstance(peer, raw.types.InputPeerChat) else peer.channel_id)
             else:
-                privacy_rules.append(raw.types.InputPrivacyValueAllowUsers(users=[raw.types.InputPeerEmpty()]))
+                privacy_rules.append(raw.types.InputPrivacyValueAllowUsers(users=[]))
 
             if _allowed_users:
                 privacy_rules.append(raw.types.InputPrivacyValueAllowUsers(users=_allowed_users))

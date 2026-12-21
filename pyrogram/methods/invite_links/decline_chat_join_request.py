@@ -19,6 +19,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -49,7 +50,7 @@ class DeclineChatJoinRequest:
         await self.invoke(
             raw.functions.messages.HideChatJoinRequest(
                 peer=await self.resolve_peer(chat_id),
-                user_id=await self.resolve_peer(user_id),
+                user_id=utils.input_peer_to_input_user(await self.resolve_peer(user_id)),
                 approved=False
             )
         )

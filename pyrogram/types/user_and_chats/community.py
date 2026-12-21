@@ -32,7 +32,9 @@ class Community(Object):
 
     Parameters:
         id (``int``):
-            Unique identifier for this community.
+            Unique identifier for this community, in the same form as channel ids:
+            ``-100`` followed by the community id. Pass it to
+            :meth:`~pyrogram.Client.resolve_peer` to get an input channel peer.
 
         title (``str``):
             Title of the community.
@@ -87,7 +89,7 @@ class Community(Object):
             return None
 
         return Community(
-            id=community.id,
+            id=utils.get_channel_id(community.id),
             title=community.title,
             date=utils.timestamp_to_datetime(community.date),
             is_creator=community.creator,

@@ -20,7 +20,7 @@ import asyncio
 from typing import Iterable, List, Union
 
 import pyrogram
-from pyrogram import raw, types
+from pyrogram import raw, types, utils
 
 
 class GetUserTonWalletAddresses:
@@ -50,7 +50,7 @@ class GetUserTonWalletAddresses:
 
         peers = await asyncio.gather(*[self.resolve_peer(i) for i in user_ids])
 
-        r = await self.invoke(raw.functions.wallet.GetUserAddresses(id=list(peers), addresses=[]))
+        r = await self.invoke(raw.functions.wallet.GetUserAddresses(id=[utils.input_peer_to_input_user(p) for p in peers], addresses=[]))
 
         users = {i.id: i for i in r.users}
 

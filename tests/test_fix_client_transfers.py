@@ -17,14 +17,21 @@
 #  along with Pyrogram.  If not, see <http://www.gnu.org/licenses/>.
 
 import asyncio
+import os
+import shutil
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
 
 import pyrogram
-from pyrogram import raw
-from pyrogram.errors import IncompleteDownload
+from pyrogram import raw, types
+from pyrogram.crypto import aes
+from pyrogram.errors import IncompleteDownload, VolumeLocNotFound
 from pyrogram.file_id import FileType
+from tests.test_transfers import STRIPPED
 
 CHUNK = 1024 * 1024
 SIZE = 3 * CHUNK
@@ -49,6 +56,8 @@ class _Client:
     MAX_READ_AHEAD_CHUNKS = pyrogram.Client.MAX_READ_AHEAD_CHUNKS
     MEDIA_POOL_CAP = pyrogram.Client.MEDIA_POOL_CAP
     _media_pool = pyrogram.Client._media_pool
+    executor = None
+    crypto_executor = None
 
     def __init__(self, parts):
         self.name = "test"
@@ -120,8 +129,153 @@ async def test_a_download_of_the_exact_size_succeeds(tmp_path, in_memory):
             assert f.read() == b"".join(parts)
 
 
+class _SpyExecutor(ThreadPoolExecutor):
+    """Notes the name of every function handed to it."""
+
+    def __init__(self):
+        super().__init__(1)
+        self.calls = []
+
+    def submit(self, fn, *args, **kwargs):
+        self.calls.append(fn.__name__)
+        return super().submit(fn, *args, **kwargs)
+
+
+@pytest.fixture
+def blocking_calls(monkeypatch):
+    """Record, for every filesystem call that blocks, whether it ran on the loop's thread."""
+    on_loop = []
+    loop_thread = threading.get_ident()
+
+    for owner, name in ((os, "makedirs"), (os, "remove"), (shutil, "move")):
+        original = getattr(owner, name)
+
+        def spy(*args, _original=original, _name=name, **kwargs):
+            on_loop.append((_name, threading.get_ident() == loop_thread))
+            return _original(*args, **kwargs)
+
+        monkeypatch.setattr(owner, name, spy)
+
+    return on_loop
+
+
+@pytest.mark.parametrize(
+    "parts, expected",
+    [
+        ([b"a" * CHUNK, b"b" * CHUNK, b"c" * CHUNK], ["open_download_file", "finish_download_file"]),
+        ([b"x" * 100], ["open_download_file", "discard_download_file"]),
+    ],
+)
+async def test_a_download_touches_the_disk_from_the_executor(tmp_path, blocking_calls, parts, expected):
+    client = _Client(parts)
+    client.executor = _SpyExecutor()
+    directory = tmp_path / "nested" / "dir"
+
+    try:
+        result = await asyncio.wait_for(
+            client.handle_download((_file_id(), str(directory), "out.bin", False, SIZE, None, ())),
+            timeout=10,
+        )
+    except IncompleteDownload:
+        result = None
+    finally:
+        client.executor.shutdown()
+
+    assert client.executor.calls == expected
+    assert blocking_calls and not any(on_loop for _, on_loop in blocking_calls)
+
+    if result is None:
+        assert not os.listdir(directory)
+    else:
+        assert result == str(directory / "out.bin")
+
+        with open(result, "rb") as f:
+            assert f.read() == b"".join(parts)
+
+
+async def test_an_inline_thumbnail_is_written_from_the_executor(tmp_path, blocking_calls):
+    client = pyrogram.Client("thumbs", api_id=1, api_hash="x", in_memory=True, workdir=str(tmp_path))
+    client.executor = _SpyExecutor()
+
+    try:
+        result = await client.download_media(
+            types.StrippedThumbnail(client=client, data=STRIPPED),
+            file_name=str(tmp_path / "nested" / "thumb.jpg"),
+        )
+    finally:
+        client.executor.shutdown()
+
+    assert client.executor.calls == ["write_inline_thumbnail"]
+    assert blocking_calls and not any(on_loop for _, on_loop in blocking_calls)
+
+    with open(result, "rb") as f:
+        assert f.read(2) == b"\xff\xd8"
+
+
+class _CdnSession:
+    """Serves one verified CDN chunk, then asks for a reupload of the next."""
+
+    def __init__(self, plain):
+        self.plain = plain
+        self.stopped = False
+
+    async def invoke(self, query, **kwargs):
+        if query.offset == 0:
+            return raw.types.upload.CdnFile(bytes=self.plain)
+
+        return raw.types.upload.CdnFileReuploadNeeded(request_token=b"token")
+
+    async def stop(self):
+        self.stopped = True
+
+
+class _RedirectingSession:
+    """Redirects every GetFile to the CDN; the file is gone when a reupload is asked for."""
+
+    def __init__(self, redirect):
+        self.redirect = redirect
+
+    async def invoke(self, query, **kwargs):
+        if isinstance(query, raw.functions.upload.ReuploadCdnFile):
+            raise VolumeLocNotFound()
+
+        return self.redirect
+
+
+async def test_a_cdn_download_that_ends_early_fails_and_leaves_no_file(tmp_path):
+    key, iv = b"k" * 32, b"i" * 16
+    data = b"z" * CHUNK
+    decrypted = aes.ctr256_decrypt(data, key, bytearray(iv[:-4] + (0).to_bytes(4, "big")))
+    redirect = raw.types.upload.FileCdnRedirect(
+        dc_id=2, file_token=b"file", encryption_key=key, encryption_iv=iv,
+        file_hashes=[raw.types.FileHash(offset=0, limit=CHUNK, hash=sha256(decrypted).digest())],
+    )
+    cdn = _CdnSession(data)
+
+    client = _Client([])
+    client.session = _RedirectingSession(redirect)
+
+    async def get_session(dc_id, is_media=False, is_cdn=False, temporary=False):
+        return cdn if is_cdn else client.session
+
+    client.get_session = get_session
+
+    with pytest.raises(IncompleteDownload) as info:
+        await asyncio.wait_for(
+            client.handle_download((_file_id(), str(tmp_path), "out.bin", False, SIZE, None, ())),
+            timeout=10,
+        )
+
+    assert (info.value.expected, info.value.received) == (SIZE, CHUNK)
+    assert cdn.stopped
+    assert not os.listdir(tmp_path)
+
+
 class _UpdatesClient:
     handle_updates = pyrogram.Client.handle_updates
+
+    def _rebuild_loop_bound_state(self):
+        pass
 
     def __init__(self, invoke):
         self.name = "test"

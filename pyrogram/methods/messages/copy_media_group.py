@@ -16,11 +16,14 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with Pyrogram.  If not, see <http://www.gnu.org/licenses/>.
 
+import io
+import os
 from datetime import datetime
-from typing import Union, List, Optional
+from typing import Any, Union, List, Optional
 
 import pyrogram
 from pyrogram import types, utils, raw
+from pyrogram.file_id import FileType
 
 
 class CopyMediaGroup:
@@ -48,6 +51,8 @@ class CopyMediaGroup:
         quick_reply_shortcut: Optional[int] = None,
         business_connection_id: Optional[str] = None,
         has_spoilers: Optional[bool] = None,
+        video_covers: Optional[Union[Any, List[Any]]] = None,
+        video_start_timestamps: Optional[Union[int, List[int]]] = None,
     ) -> List["types.Message"]:
         """Copy a media group by providing one of the message ids.
 
@@ -128,6 +133,17 @@ class CopyMediaGroup:
             has_spoilers (``bool``, *optional*):
                 Pass True to cover the copied media with a spoiler animation.
 
+            video_covers (``str`` | ``BinaryIO`` | List of ``str`` | ``BinaryIO``, *optional*):
+                New cover for videos of the group. Pass a single value to apply it to every video,
+                or a list aligned with the media group (``None`` in the list keeps the original cover).
+                Each value is a file path or a binary file-like object to upload, or a file_id.
+                If not specified, the original cover of each video is kept.
+
+            video_start_timestamps (``int`` | List of ``int``, *optional*):
+                Start timestamp in seconds for videos of the group. Pass a single value to apply it to every video,
+                or a list aligned with the media group (``None`` in the list keeps the original timestamp).
+                If not specified, the original start timestamp of each video is kept.
+
             business_connection_id (``str``, *optional*):
                 Unique identifier of the business connection.
 
@@ -151,6 +167,41 @@ class CopyMediaGroup:
                 message_id=reply_to_message_id
             )
 
+        uploaded_covers = {}
+
+        async def input_photo(source: Any) -> raw.base.InputPhoto:
+            if isinstance(source, io.IOBase) or (
+                isinstance(source, (str, os.PathLike)) and os.path.isfile(source)
+            ):
+                # One upload per distinct source, so a cover shared by several videos is sent once.
+                key = source if isinstance(source, str) else id(source)
+
+                if key not in uploaded_covers:
+                    uploaded = await self.invoke(
+                        raw.functions.messages.UploadMedia(
+                            peer=await self.resolve_peer(chat_id),
+                            media=raw.types.InputMediaUploadedPhoto(
+                                file=await self.save_file(source)
+                            )
+                        )
+                    )
+
+                    uploaded_covers[key] = raw.types.InputPhoto(
+                        id=uploaded.photo.id,
+                        access_hash=uploaded.photo.access_hash,
+                        file_reference=uploaded.photo.file_reference
+                    )
+
+                return uploaded_covers[key]
+
+            return utils.get_input_media_from_file_id(source, FileType.PHOTO).id
+
+        def pick(value: Any, index: int) -> Any:
+            if isinstance(value, list):
+                return value[index] if index < len(value) else None
+
+            return value
+
         media_group = await self.get_media_group(from_chat_id, message_id)
         multi_media = []
 
@@ -166,10 +217,32 @@ class CopyMediaGroup:
             else:
                 raise ValueError("Message with this type can't be copied.")
 
-            media = utils.get_input_media_from_file_id(
-                file_id=file_id,
-                has_spoiler=has_spoilers if has_spoilers is not None else message.has_media_spoiler
-            )
+            if message.video:
+                cover = pick(video_covers, i)
+                start_timestamp = pick(video_start_timestamps, i)
+
+                if cover is not None:
+                    video_cover = await input_photo(cover)
+                elif message.video.video_cover:
+                    video_cover = utils.get_input_media_from_file_id(
+                        message.video.video_cover.file_id, FileType.PHOTO
+                    ).id
+                else:
+                    video_cover = None
+
+                media = utils.get_input_media_from_file_id(
+                    file_id=file_id,
+                    has_spoiler=has_spoilers if has_spoilers is not None else message.has_media_spoiler,
+                    video_cover=video_cover,
+                    video_start_timestamp=(
+                        start_timestamp if start_timestamp is not None else message.video.video_start_timestamp
+                    )
+                )
+            else:
+                media = utils.get_input_media_from_file_id(
+                    file_id=file_id,
+                    has_spoiler=has_spoilers if has_spoilers is not None else message.has_media_spoiler
+                )
 
             if isinstance(captions, list) and i < len(captions) and captions[i] is not None:
                 text, entities = (await self.parser.parse(captions[i])).values()

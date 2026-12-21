@@ -19,6 +19,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -61,7 +62,7 @@ class UnbanChatMember:
 
         await self.invoke(
             raw.functions.channels.EditBanned(
-                channel=chat_peer,
+                channel=utils.input_peer_to_input_channel(chat_peer),
                 participant=await self.resolve_peer(user_id),
                 banned_rights=raw.types.ChatBannedRights(
                     until_date=0

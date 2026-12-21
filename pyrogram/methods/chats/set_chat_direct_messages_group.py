@@ -19,6 +19,7 @@
 from typing import Optional, Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -56,7 +57,7 @@ class SetChatDirectMessagesGroup:
 
         r = await self.invoke(
             raw.functions.channels.UpdatePaidMessagesPrice(
-                channel=await self.resolve_peer(chat_id),
+                channel=utils.input_peer_to_input_channel(await self.resolve_peer(chat_id)),
                 send_paid_messages_stars=paid_message_star_count,
                 broadcast_messages_allowed=is_enabled
             )

@@ -36,7 +36,7 @@ def test_parse_chat_user_empty_is_none():
 def test_community_forbidden_is_banned():
     chat = types.Chat._parse_chat(make_client(), raw.types.CommunityForbidden(id=7, title="t"))
     assert chat.is_banned is True
-    assert chat.id == 7
+    assert chat.id == -1000000000007
 
 
 def test_story_channel_peer_ignores_colliding_user():

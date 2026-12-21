@@ -2003,6 +2003,9 @@ class _StateClient:
     handle_updates = pyrogram.Client.handle_updates
     _save_update_state = pyrogram.Client._save_update_state
 
+    def _rebuild_loop_bound_state(self):
+        pass
+
     def __init__(self):
         self.states = []
         self._state_marks = {}

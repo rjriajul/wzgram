@@ -911,7 +911,7 @@ async def test_set_chat_discussion_group_unlinks_with_an_empty_channel():
 
     await client.set_chat_discussion_group(chat_id="@channel")
 
-    assert isinstance(client.calls[0].broadcast, raw.types.InputPeerChannel)
+    assert isinstance(client.calls[0].broadcast, raw.types.InputChannel)
     assert isinstance(client.calls[0].group, raw.types.InputChannelEmpty)
 
 

@@ -19,6 +19,7 @@
 from typing import Union, Optional, AsyncGenerator
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 from pyrogram import types
 
@@ -75,7 +76,7 @@ class GetChatAdminInviteLinks:
             r = await self.invoke(
                 raw.functions.messages.GetExportedChatInvites(
                     peer=await self.resolve_peer(chat_id),
-                    admin_id=await self.resolve_peer(admin_id),
+                    admin_id=utils.input_peer_to_input_user(await self.resolve_peer(admin_id)),
                     limit=limit,
                     revoked=revoked,
                     offset_date=offset_date,

@@ -20,6 +20,7 @@ import logging
 from typing import Optional
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw, types
 
 log = logging.getLogger(__name__)
@@ -82,7 +83,7 @@ async def as_ephemeral(
     return raw.functions.ephemeral.SendMessage(
         peer=request.peer,
         receiver_id=(
-            await client.resolve_peer(parameters.receiver_user_id)
+            utils.input_peer_to_input_user(await client.resolve_peer(parameters.receiver_user_id))
             if parameters.receiver_user_id is not None
             else raw.types.InputUserEmpty()
         ),

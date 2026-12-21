@@ -72,7 +72,7 @@ class GiftPremiumWithStars:
         entities = entities or []
 
         invoice = raw.types.InputInvoicePremiumGiftStars(
-            user_id=await self.resolve_peer(user_id),
+            user_id=utils.input_peer_to_input_user(await self.resolve_peer(user_id)),
             months=month_count,
             message=raw.types.TextWithEntities(
                 text=text,

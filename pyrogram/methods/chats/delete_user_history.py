@@ -19,6 +19,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -44,7 +45,7 @@ class DeleteUserHistory:
         """
 
         rpc = raw.functions.channels.DeleteParticipantHistory(
-            channel=await self.resolve_peer(chat_id),
+            channel=utils.input_peer_to_input_channel(await self.resolve_peer(chat_id)),
             participant=await self.resolve_peer(user_id)
         )
 

@@ -19,6 +19,7 @@
 from typing import Optional, Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -78,7 +79,7 @@ class SetChatAccentColor:
         elif isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
             r = await self.invoke(
                 raw.functions.channels.UpdateColor(
-                    channel=peer,
+                    channel=utils.input_peer_to_input_channel(peer),
                     for_profile=for_profile,
                     color=accent_color_id,
                     background_emoji_id=background_custom_emoji_id

@@ -19,6 +19,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import enums, raw
 
 
@@ -60,7 +61,7 @@ class SetMainProfileTab:
         else:
             r = await self.invoke(
                 raw.functions.channels.SetMainProfileTab(
-                    channel=peer,
+                    channel=utils.input_peer_to_input_channel(peer),
                     tab=main_profile_tab.value()
                 )
             )

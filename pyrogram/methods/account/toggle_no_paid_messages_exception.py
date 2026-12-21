@@ -19,6 +19,7 @@
 from typing import Optional, Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -61,7 +62,7 @@ class ToggleNoPaidMessagesException:
         """
         return await self.invoke(
             raw.functions.account.ToggleNoPaidMessagesException(
-                user_id=await self.resolve_peer(user_id),
+                user_id=utils.input_peer_to_input_user(await self.resolve_peer(user_id)),
                 require_payment=require_payment,
                 refund_charged=refund_charged,
                 parent_peer=await self.resolve_peer(chat_id) if chat_id is not None else None

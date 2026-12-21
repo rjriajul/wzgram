@@ -19,6 +19,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -56,7 +57,7 @@ class GetChatPhotosCount:
                 else:
                     r = await self.invoke(
                         raw.functions.channels.GetFullChannel(
-                            channel=peer_id
+                            channel=utils.input_peer_to_input_channel(peer_id)
                         )
                     )
 
@@ -73,7 +74,7 @@ class GetChatPhotosCount:
         else:
             r = await self.invoke(
                 raw.functions.photos.GetUserPhotos(
-                    user_id=peer_id,
+                    user_id=utils.input_peer_to_input_user(peer_id),
                     offset=0,
                     max_id=0,
                     limit=1

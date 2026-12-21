@@ -19,6 +19,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 from pyrogram import types
 
@@ -65,7 +66,7 @@ class JoinChat:
         else:
             r = await self.invoke(
                 raw.functions.channels.JoinChannel(
-                    channel=await self.resolve_peer(chat_id)
+                    channel=utils.input_peer_to_input_channel(await self.resolve_peer(chat_id))
                 )
             )
 

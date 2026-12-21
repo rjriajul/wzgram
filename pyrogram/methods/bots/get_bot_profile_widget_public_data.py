@@ -19,6 +19,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw, types
 
 
@@ -46,7 +47,7 @@ class GetBotProfileWidgetPublicData:
         """
         r = await self.invoke(
             raw.functions.bots.GetProfileWidgetPublicData(
-                bot=await self.resolve_peer(bot_user_id),
+                bot=utils.input_peer_to_input_user(await self.resolve_peer(bot_user_id)),
                 hash=0
             )
         )

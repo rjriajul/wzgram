@@ -19,6 +19,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -53,7 +54,7 @@ class GetChatAdminInviteLinksCount:
         r = await self.invoke(
             raw.functions.messages.GetExportedChatInvites(
                 peer=await self.resolve_peer(chat_id),
-                admin_id=await self.resolve_peer(admin_id),
+                admin_id=utils.input_peer_to_input_user(await self.resolve_peer(admin_id)),
                 limit=1,
                 revoked=revoked
             )

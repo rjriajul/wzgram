@@ -229,20 +229,20 @@ class Story(Object, Update):
                 peer_id = client.me.id
                 users.update({peer_id: client.me.raw})
             else:
-                r = await client.invoke(raw.functions.users.GetUsers(id=[raw.types.InputPeerSelf()]))
+                r = await client.invoke(raw.functions.users.GetUsers(id=[raw.types.InputUserSelf()]))
                 peer_id = r[0].id
                 users.update({r[0].id: r[0]})
         elif hasattr(peer, "user_id"):
             peer_id = peer.user_id
 
             if peer_id not in users:
-                r = await client.invoke(raw.functions.users.GetUsers(id=[raw.types.InputPeerSelf(), peer]))
+                r = await client.invoke(raw.functions.users.GetUsers(id=[raw.types.InputUserSelf(), utils.input_peer_to_input_user(peer)]))
                 users.update({i.id: i for i in r})
         elif hasattr(peer, "channel_id"):
             peer_id = peer.channel_id
 
             if peer_id not in chats:
-                r = await client.invoke(raw.functions.channels.GetChannels(id=[peer]))
+                r = await client.invoke(raw.functions.channels.GetChannels(id=[utils.input_peer_to_input_channel(peer)]))
                 chats.update({peer_id: r.chats[0]})
         else:
             raise ValueError(f"Invalid peer type: {type(peer)}")

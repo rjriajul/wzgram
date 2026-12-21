@@ -19,6 +19,7 @@
 from typing import List, Optional, Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -53,9 +54,9 @@ class SetManagedBotAccessSettings:
 
         return await self.invoke(
             raw.functions.bots.EditAccessSettings(
-                bot=await self.resolve_peer(user_id),
+                bot=utils.input_peer_to_input_user(await self.resolve_peer(user_id)),
                 restricted=is_access_restricted,
-                add_users=[await self.resolve_peer(i) for i in added_user_ids] if added_user_ids else None,
+                add_users=[utils.input_peer_to_input_user(await self.resolve_peer(i)) for i in added_user_ids] if added_user_ids else None,
             )
         )
 

@@ -20,7 +20,7 @@ from typing import Union, Optional
 
 import pyrogram
 from pyrogram import raw
-from pyrogram import types
+from pyrogram import types, utils
 from pyrogram.enums import ButtonStyle
 from ..object import Object
 
@@ -314,12 +314,12 @@ class InlineKeyboardButton(Object):
                 url=self.url,
                 login_url=self.login_url,
                 login_bot=(
-                    await client.resolve_peer(self.login_url.bot_username or "self")
+                    utils.input_peer_to_input_user(await client.resolve_peer(self.login_url.bot_username or "self"))
                     if self.login_url is not None
                     else None
                 ),
                 user=(
-                    await client.resolve_peer(self.user_id)
+                    utils.input_peer_to_input_user(await client.resolve_peer(self.user_id))
                     if self.user_id is not None
                     else None
                 ),

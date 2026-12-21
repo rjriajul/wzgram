@@ -1107,8 +1107,8 @@ class Message(Object, Update):
                     r = await client.invoke(
                         raw.functions.users.GetUsers(
                             id=[
-                                await client.resolve_peer(from_id),
-                                await client.resolve_peer(peer_id)
+                                utils.input_peer_to_input_user(await client.resolve_peer(from_id)),
+                                utils.input_peer_to_input_user(await client.resolve_peer(peer_id))
                             ]
                         )
                     )
@@ -1642,8 +1642,8 @@ class Message(Object, Update):
                     r = await client.invoke(
                         raw.functions.users.GetUsers(
                             id=[
-                                await client.resolve_peer(from_id),
-                                await client.resolve_peer(peer_id)
+                                utils.input_peer_to_input_user(await client.resolve_peer(from_id)),
+                                utils.input_peer_to_input_user(await client.resolve_peer(peer_id))
                             ]
                         )
                     )
@@ -9316,7 +9316,11 @@ class Message(Object, Update):
 
     async def reply_chat_action(
         self,
-        action: "enums.ChatAction"
+        action: "enums.ChatAction",
+        progress: int = 0,
+        emoji: Optional[str] = None,
+        message_id: Optional[int] = None,
+        interaction: Optional[Union[dict, str]] = None
     ) -> bool:
         """Shortcut for method :obj:`~pyrogram.Client.send_chat_action` will automatically fill method attributes:
 
@@ -9327,17 +9331,35 @@ class Message(Object, Update):
             action (:obj:`~pyrogram.enums.ChatAction`):
                 Type of action to broadcast.
 
+            progress (``int``, *optional*):
+                Progress of the upload or import, from 0 to 100. Used only by the upload and history import actions.
+
+            emoji (``str``, *optional*):
+                Emoji of the animation. Required by the emoji interaction actions.
+
+            message_id (``int``, *optional*):
+                Identifier of the message the emoji interaction refers to. Required by
+                :obj:`~pyrogram.enums.ChatAction.EMOJI_INTERACTION`.
+
+            interaction (``dict`` | ``str``, *optional*):
+                Interaction data of the emoji animation. Required by :obj:`~pyrogram.enums.ChatAction.EMOJI_INTERACTION`.
+
         Returns:
             ``bool``: On success, True is returned.
 
         Raises:
             RPCError: In case of a Telegram RPC error.
-            ValueError: In case the provided string is not a valid chat action.
+            ValueError: In case the provided string is not a valid chat action, a required argument of the
+                action is missing or progress is out of range.
         """
         return await self._client.send_chat_action(
             chat_id=self.chat.id,
             action=action,
-            business_connection_id=self.business_connection_id
+            business_connection_id=self.business_connection_id,
+            progress=progress,
+            emoji=emoji,
+            message_id=message_id,
+            interaction=interaction
         )
 
     async def reply_inline_bot_result(

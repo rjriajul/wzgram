@@ -20,6 +20,7 @@ import logging
 from typing import Union, Optional, AsyncGenerator
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw, types, enums
 
 log = logging.getLogger(__name__)
@@ -42,7 +43,7 @@ async def get_chunk(
 
     r = await client.invoke(
         raw.functions.channels.GetParticipants(
-            channel=await client.resolve_peer(chat_id),
+            channel=utils.input_peer_to_input_channel(await client.resolve_peer(chat_id)),
             filter=filter,
             offset=offset,
             limit=limit,

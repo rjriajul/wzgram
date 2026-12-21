@@ -19,6 +19,7 @@
 from typing import Union, AsyncGenerator
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import types, raw
 
 
@@ -54,7 +55,7 @@ class GetCallMembers:
         peer = await self.resolve_peer(chat_id)
 
         if isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
-            r = await self.invoke(raw.functions.channels.GetFullChannel(channel=peer))
+            r = await self.invoke(raw.functions.channels.GetFullChannel(channel=utils.input_peer_to_input_channel(peer)))
         elif isinstance(peer, raw.types.InputPeerChat):
             r = await self.invoke(raw.functions.messages.GetFullChat(chat_id=peer.chat_id))
         else:

@@ -19,6 +19,7 @@
 from typing import Optional, Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 from pyrogram import types
 
@@ -74,7 +75,7 @@ class AddContact:
 
         r = await self.invoke(
             raw.functions.contacts.AddContact(
-                id=await self.resolve_peer(user_id),
+                id=utils.input_peer_to_input_user(await self.resolve_peer(user_id)),
                 first_name=first_name,
                 last_name=last_name,
                 phone=phone_number,

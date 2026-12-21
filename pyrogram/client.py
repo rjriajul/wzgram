@@ -37,7 +37,7 @@ from importlib import import_module
 from io import BytesIO, StringIO
 from mimetypes import MimeTypes
 from pathlib import Path
-from typing import Any, AsyncGenerator, Callable, List, Optional, Type, Union
+from typing import Any, AsyncGenerator, BinaryIO, Callable, List, Optional, Type, Union
 
 import pyrogram
 from pyrogram import __license__, __version__, enums, raw, utils
@@ -247,6 +247,38 @@ def write_at(fd: int, data: bytes, offset: int) -> None:
 
     while view:
         view = view[os.write(fd, view):]
+
+
+def open_download_file(directory: str, path: str, size: int) -> BinaryIO:
+    """Create *directory* and open the temporary download file *path*, pre-sized to *size*.
+
+    Every step is a blocking syscall, so the call is made from an executor and
+    never on the event loop.
+    """
+    os.makedirs(directory, exist_ok=True)
+    file = open(path, "w+b")
+
+    if size > 0:
+        try:
+            file.truncate(size)
+        except BaseException:
+            file.close()
+            os.remove(path)
+            raise
+
+    return file
+
+
+def discard_download_file(file: BinaryIO, path: str) -> None:
+    """Close and delete the temporary file of a download that did not finish."""
+    file.close()
+    os.remove(path)
+
+
+def finish_download_file(file: BinaryIO, path: str, final_path: str) -> None:
+    """Close the temporary file of a finished download and move it to *final_path*."""
+    file.close()
+    shutil.move(path, final_path)
 
 
 class Client(Methods):
@@ -763,9 +795,14 @@ class Client(Methods):
         A lock, event or semaphore binds to the first loop that waits on it and
         refuses every other one, so a client stopped on one ``asyncio.run`` and
         started on the next died with "bound to a different event loop". Called
-        on every connect, on the loop the client is about to run on. The first
-        connect and a reconnect on the same loop keep everything as is: nothing
-        built in ``__init__`` is bound until it is first waited on.
+        on every connect, on the loop the client is about to run on, and on every
+        update batch, so a client started on one loop and used on the next has
+        its updates follow it there: the handler workers, the updates watchdog and
+        the media pool reaper of a started client are dropped on the loop they
+        were started on, without being awaited across loops, and started anew on
+        this one. The first connect and a reconnect or update on the same loop
+        keep everything as is: nothing built in ``__init__`` is bound until it is
+        first waited on.
         """
         loop = asyncio.get_running_loop()
         previous, self._primitives_loop = self._primitives_loop, loop
@@ -787,6 +824,62 @@ class Client(Methods):
 
         self.dispatcher._rebuild_loop_bound_state()
         self.listeners._rebuild_loop_bound_state()
+
+        if self.is_initialized:
+            self._move_background_tasks()
+
+    def _move_background_tasks(self) -> None:
+        """Start the watchdog and reaper of a started client on the running loop.
+
+        Whatever ran on the previous loop is cancelled there, or is gone already if
+        ``asyncio.run`` closed it. Gaps opened while nobody read the old connection
+        are recovered here when the client recovers on its own.
+        """
+        for name, worker in (
+            ("updates_watchdog_task", self.updates_watchdog),
+            ("media_pool_reaper_task", self.media_pool_reaper),
+        ):
+            task = getattr(self, name)
+
+            if task is not None and utils.left_on_another_loop(task):
+                setattr(self, name, asyncio.create_task(worker()))
+
+        if not self.no_updates and not self.skip_updates:
+            utils.run_in_background(self._recover_gaps_after_loop_change())
+
+    def _follow_running_loop(self) -> None:
+        """Bring a started client over to the running loop before any request is made on it.
+
+        Its handler workers and background tasks start here, and ``updates.GetState``
+        is sent from here in the background: the main session reconnects on this
+        loop to send it, the same way any request moves it, and the server starts
+        sending updates to the new connection. A client that is not started,
+        already runs on this loop, or runs on a loop that is still running (one
+        kept in another thread and driven with ``run_coroutine_threadsafe``) is
+        left as is.
+        """
+        previous = self._primitives_loop
+
+        if not self.is_initialized or previous is asyncio.get_running_loop():
+            return
+
+        if previous is not None and previous.is_running():
+            return
+
+        self._rebuild_loop_bound_state()
+        utils.run_in_background(self._resume_updates_after_loop_change())
+
+    async def _resume_updates_after_loop_change(self) -> None:
+        try:
+            await self.invoke(raw.functions.updates.GetState())
+        except Exception:
+            log.exception("[%s] Could not resume updates on the new event loop", self.name)
+
+    async def _recover_gaps_after_loop_change(self) -> None:
+        try:
+            await self.recover_gaps()
+        except Exception:
+            log.exception("[%s] Gap recovery on the new event loop failed", self.name)
 
     async def __aenter__(self):
         return await self.start()
@@ -1188,7 +1281,10 @@ class Client(Methods):
 
         self.parse_mode = parse_mode
 
-    async def fetch_peers(self, peers: List[Union[raw.types.User, raw.types.Chat, raw.types.Channel]]) -> bool:
+    async def fetch_peers(
+        self,
+        peers: List[Union[raw.types.User, raw.types.Chat, raw.types.Channel, raw.types.Community]]
+    ) -> bool:
         is_min = False
         parsed_peers = []
         parsed_usernames = []
@@ -1228,6 +1324,13 @@ class Client(Methods):
                 peer_id = utils.get_channel_id(peer.id)
                 access_hash = peer.access_hash
                 peer_type = "channel" if peer.broadcast else "supergroup"
+            elif isinstance(peer, (raw.types.Community, raw.types.CommunityForbidden)):
+                if peer.access_hash is None:
+                    continue
+
+                peer_id = utils.get_channel_id(peer.id)
+                access_hash = peer.access_hash
+                peer_type = "community"
             else:
                 continue
 
@@ -1269,6 +1372,10 @@ class Client(Methods):
         await self.storage.update_state((state_id, pts, qts) + tuple(state[3:]))
 
     async def handle_updates(self, updates):
+        # the session moves itself to the loop it is called on; its updates then
+        # arrive here first and the workers that dispatch them have to follow
+        self._rebuild_loop_bound_state()
+
         # the datetime is what callers read; the watchdog measures a duration and
         # a host clock that steps backwards must not stall it for the step
         self.last_update_time = datetime.now()
@@ -1323,7 +1430,9 @@ class Client(Methods):
                         try:
                             diff = await self.invoke(
                                 raw.functions.updates.GetChannelDifference(
-                                    channel=await self.resolve_peer(utils.get_channel_id(channel_id)),
+                                    channel=utils.input_peer_to_input_channel(
+                                        await self.resolve_peer(utils.get_channel_id(channel_id))
+                                    ),
                                     filter=raw.types.ChannelMessagesFilter(
                                         ranges=[raw.types.MessageRange(
                                             min_id=update.message.id,
@@ -1623,11 +1732,26 @@ class Client(Methods):
     async def handle_download(self, packet):
         file_id, directory, file_name, in_memory, file_size, progress, progress_args = packet
 
-        os.makedirs(directory, exist_ok=True) if not in_memory else None
+        loop = asyncio.get_running_loop()
         temp_file_path = os.path.abspath(re.sub("\\\\", "/", os.path.join(directory, file_name))) + ".temp"
-        file = BytesIO() if in_memory else open(temp_file_path, "w+b")
-        if not in_memory and file_size > 0:
-            file.truncate(file_size)
+
+        if in_memory:
+            file = BytesIO()
+        else:
+            opening = loop.run_in_executor(
+                self.executor, open_download_file, directory, temp_file_path, file_size
+            )
+
+            try:
+                file = await asyncio.shield(opening)
+            except asyncio.CancelledError:
+                # the open goes on in its thread; whatever it opens is dropped there
+                def discard_opened(done):
+                    if not done.cancelled() and done.exception() is None:
+                        self.executor.submit(discard_download_file, done.result(), temp_file_path)
+
+                opening.add_done_callback(discard_opened)
+                raise
 
         # the temp file is pre-sized, so its length says nothing about what
         # arrived: on disk get_file counts what it writes, in memory every
@@ -1654,8 +1778,10 @@ class Client(Methods):
                 raise IncompleteDownload(file_size, written[0])
         except BaseException as e:
             if not in_memory:
-                file.close()
-                os.remove(temp_file_path)
+                # shielded: a second cancellation must not leave the temp file behind
+                await asyncio.shield(
+                    loop.run_in_executor(self.executor, discard_download_file, file, temp_file_path)
+                )
 
             if isinstance(e, pyrogram.StopTransmission):
                 return None
@@ -1666,9 +1792,10 @@ class Client(Methods):
                 file.name = file_name
                 return file
             else:
-                file.close()
                 file_path = os.path.splitext(temp_file_path)[0]
-                shutil.move(temp_file_path, file_path)
+                await loop.run_in_executor(
+                    self.executor, finish_download_file, file, temp_file_path, file_path
+                )
                 return file_path
 
     async def get_file(

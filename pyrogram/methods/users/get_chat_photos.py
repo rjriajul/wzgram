@@ -59,7 +59,7 @@ class GetChatPhotos:
             else:
                 r = await self.invoke(
                     raw.functions.channels.GetFullChannel(
-                        channel=peer_id
+                        channel=utils.input_peer_to_input_channel(peer_id)
                     )
                 )
 
@@ -126,7 +126,7 @@ class GetChatPhotos:
             while True:
                 r = await self.invoke(
                     raw.functions.photos.GetUserPhotos(
-                        user_id=peer_id,
+                        user_id=utils.input_peer_to_input_user(peer_id),
                         offset=offset,
                         max_id=0,
                         limit=limit

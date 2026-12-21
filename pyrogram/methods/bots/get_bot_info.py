@@ -24,6 +24,7 @@
 from typing import Union, Optional
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -52,7 +53,7 @@ class GetBotInfo:
 
         r = await self.invoke(
             raw.functions.bots.GetBotInfo(
-                bot=await self.resolve_peer(bot) if bot is not None else None,
+                bot=utils.input_peer_to_input_user(await self.resolve_peer(bot)) if bot is not None else None,
                 lang_code=lang_code,
             )
         )

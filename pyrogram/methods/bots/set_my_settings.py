@@ -19,6 +19,7 @@
 from typing import Optional, Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -125,7 +126,7 @@ class SetMySettings:
 
         await self.invoke(
             raw.functions.bots.SetBotSettings(
-                bot=await self.resolve_peer(for_my_bot) if for_my_bot is not None else None,
+                bot=utils.input_peer_to_input_user(await self.resolve_peer(for_my_bot)) if for_my_bot is not None else None,
                 inline_mode=supports_inline_queries,
                 inline_placeholder=inline_query_placeholder,
                 inline_geo=needs_inline_query_location,

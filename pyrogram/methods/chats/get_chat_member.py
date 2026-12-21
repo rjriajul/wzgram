@@ -19,6 +19,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 from pyrogram import types
 from pyrogram.errors import UserNotParticipant
@@ -82,7 +83,7 @@ class GetChatMember:
         elif isinstance(chat, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
             r = await self.invoke(
                 raw.functions.channels.GetParticipant(
-                    channel=chat,
+                    channel=utils.input_peer_to_input_channel(chat),
                     participant=user
                 )
             )

@@ -19,6 +19,7 @@
 from typing import Union, Iterable
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -69,7 +70,7 @@ class DeleteMessages:
         if isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
             r = await self.invoke(
                 raw.functions.channels.DeleteMessages(
-                    channel=peer,
+                    channel=utils.input_peer_to_input_channel(peer),
                     id=message_ids
                 )
             )

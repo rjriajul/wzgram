@@ -60,6 +60,7 @@ class FakeClient:
     MAX_READ_AHEAD_CHUNKS = pyrogram.Client.MAX_READ_AHEAD_CHUNKS
     MEDIA_POOL_CAP = pyrogram.Client.MEDIA_POOL_CAP
     _media_pool = pyrogram.Client._media_pool
+    executor = None
 
     def __init__(self, chunks):
         self.get_file_semaphore = asyncio.Semaphore(1)

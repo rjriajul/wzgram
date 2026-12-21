@@ -1426,7 +1426,7 @@ async def test_get_users_survives_an_answer_the_server_left_short():
                     access_hash=1
                 )
                 for p in query.id
-                if isinstance(p, raw.types.InputPeerUser)
+                if isinstance(p, raw.types.InputUser)
             ]
 
     client = _Client()
@@ -4244,6 +4244,9 @@ class _QtsClient:
     handle_updates = pyrogram.Client.handle_updates
     _save_update_state = pyrogram.Client._save_update_state
 
+    def _rebuild_loop_bound_state(self):
+        pass
+
     def __init__(self):
         self.states = []
         self._state_marks = {}
@@ -6005,18 +6008,6 @@ def _photo_file_id():
                   thumbnail_file_type=FileType.PHOTO, thumbnail_size="y").encode()
 
 
-def test_live_photo_by_file_id_sends_the_video_as_an_input_document():
-    from pyrogram.file_id import FileId, FileType
-
-    video = FileId(file_type=FileType.VIDEO, dc_id=2, media_id=3, access_hash=4, file_reference=b"v").encode()
-    media = utils.get_input_media_from_file_id(
-        _photo_file_id(), FileType.PHOTO, live_photo=True, live_photo_video_file_id=video
-    )
-
-    assert media.video == raw.types.InputDocument(id=3, access_hash=4, file_reference=b"v")
-    assert raw.core.TLObject.read(BytesIO(media.write())).video == media.video
-
-
 @pytest.mark.parametrize("make, expected", [
     (lambda path: types.InputMediaPhoto(path, has_spoiler=True), raw.types.InputMediaPhoto),
     (lambda path: types.InputMediaVideo(path, has_spoiler=True), raw.types.InputMediaDocument),
@@ -6489,6 +6480,9 @@ class _TooLongClient:
     _save_update_state = pyrogram.Client._save_update_state
     _recover_too_long = pyrogram.Client._recover_too_long
     _recover_too_long_state = pyrogram.Client._recover_too_long_state
+
+    def _rebuild_loop_bound_state(self):
+        pass
 
     def __init__(self, states=(), replies=()):
         self.states = []

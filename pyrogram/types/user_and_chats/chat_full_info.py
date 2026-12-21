@@ -18,7 +18,7 @@
 
 from typing import Dict, List, Optional, Union
 
-from pyrogram import raw, types
+from pyrogram import raw, types, utils
 
 from ..object import Object
 
@@ -69,7 +69,7 @@ class ChatFullInfo(Object):
                 community = Community._parse(client, community_raw)
             else:
                 community = Community(
-                    id=community_id,
+                    id=utils.get_channel_id(community_id),
                     title="",
                     date=None,
                 )

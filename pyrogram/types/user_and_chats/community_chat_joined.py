@@ -18,7 +18,7 @@
 
 from typing import Dict, Optional
 
-from pyrogram import raw, types
+from pyrogram import raw, types, utils
 
 from ..object import Object
 
@@ -28,7 +28,7 @@ class CommunityChatJoined(Object):
 
     Parameters:
         community_id (``int``):
-            The identifier of the community the chat was joined from.
+            The identifier of the community the chat was joined from, in channel form (``-100`` followed by the community id).
 
         community (:obj:`~pyrogram.types.Community`, *optional*):
             The community the chat was joined from, if available.
@@ -52,6 +52,6 @@ class CommunityChatJoined(Object):
         chats: Dict[int, "raw.base.Chat"],
     ) -> "CommunityChatJoined":
         return CommunityChatJoined(
-            community_id=action.community_id,
+            community_id=utils.get_channel_id(action.community_id),
             community=types.Community._parse(client, chats.get(action.community_id)),
         )

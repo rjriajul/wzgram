@@ -24,6 +24,7 @@
 from typing import Union, Optional
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 from pyrogram import types
 
@@ -68,7 +69,7 @@ class UpdateChannelColor:
             raw.functions.channels.UpdateColor(
                 
                 for_profile=for_profile,
-                channel=await self.resolve_peer(chat_id),
+                channel=utils.input_peer_to_input_channel(await self.resolve_peer(chat_id)),
                 color=color,
                 background_emoji_id=background_emoji_id,
             )

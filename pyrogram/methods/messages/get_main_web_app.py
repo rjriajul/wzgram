@@ -19,6 +19,7 @@
 from typing import Union, Optional
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw, enums
 
 
@@ -61,7 +62,7 @@ class GetMainWebApp:
         r = await self.invoke(
             raw.functions.messages.RequestMainWebView(
                 peer=await self.resolve_peer(chat_id),
-                bot=await self.resolve_peer(bot_user_id),
+                bot=utils.input_peer_to_input_user(await self.resolve_peer(bot_user_id)),
                 platform=platform.value,
                 start_param=start_parameter,
 

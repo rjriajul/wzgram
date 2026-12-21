@@ -19,7 +19,7 @@
 from typing import Union, Optional
 
 import pyrogram
-from pyrogram import raw
+from pyrogram import raw, utils
 from pyrogram.errors import MessageIdInvalid
 
 
@@ -70,11 +70,11 @@ class UnpinChatMessage:
 
         if not message_id and not business_connection_id:
             if isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
-                full = (await self.invoke(raw.functions.channels.GetFullChannel(channel=peer))).full_chat
+                full = (await self.invoke(raw.functions.channels.GetFullChannel(channel=utils.input_peer_to_input_channel(peer)))).full_chat
             elif isinstance(peer, raw.types.InputPeerChat):
                 full = (await self.invoke(raw.functions.messages.GetFullChat(chat_id=peer.chat_id))).full_chat
             else:
-                full = (await self.invoke(raw.functions.users.GetFullUser(id=peer))).full_user
+                full = (await self.invoke(raw.functions.users.GetFullUser(id=utils.input_peer_to_input_user(peer)))).full_user
 
             message_id = full.pinned_msg_id
 

@@ -19,6 +19,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -51,7 +52,7 @@ class GetChatAudiosCount:
 
         r = await self.invoke(
             raw.functions.users.GetSavedMusic(
-                id=peer_id,
+                id=utils.input_peer_to_input_user(peer_id),
                 offset=0,
                 limit=1,
                 hash=0

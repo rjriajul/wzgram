@@ -19,7 +19,7 @@
 from typing import Optional, Union
 
 import pyrogram
-from pyrogram import raw
+from pyrogram import raw, utils
 
 
 class SetChatDiscussionGroup:
@@ -81,8 +81,8 @@ class SetChatDiscussionGroup:
         return bool(
             await self.invoke(
                 raw.functions.channels.SetDiscussionGroup(
-                    broadcast=broadcast,
-                    group=group
+                    broadcast=utils.input_peer_to_input_channel(broadcast),
+                    group=utils.input_peer_to_input_channel(group)
                 )
             )
         )

@@ -19,6 +19,7 @@
 from typing import Optional, Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw, types
 
 
@@ -58,7 +59,7 @@ class SetEmojiStatus:
 
         await self.invoke(
             raw.functions.channels.UpdateEmojiStatus(
-                channel=await self.resolve_peer(chat_id),
+                channel=utils.input_peer_to_input_channel(await self.resolve_peer(chat_id)),
                 emoji_status=status
             )
             if chat_id is not None else

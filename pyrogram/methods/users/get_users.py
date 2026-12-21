@@ -20,6 +20,7 @@ import asyncio
 from typing import Union, List, Iterable
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 from pyrogram import types
 
@@ -41,7 +42,8 @@ class GetUsers:
 
         Returns:
             :obj:`~pyrogram.types.User` | List of :obj:`~pyrogram.types.User`: In case *user_ids* was not a list,
-            a single user is returned, otherwise a list of users is returned.
+            a single user is returned, otherwise a list of users is returned. Users that Telegram reports as
+            deleted or unavailable are left out, so the list can be shorter than *user_ids*.
 
         Raises:
             ValueError: If a user_id doesn't belong to a user.
@@ -67,17 +69,18 @@ class GetUsers:
             )):
                 raise ValueError(f'The user_id "{user_id}" doesn\'t belong to a user')
 
-        user_ids = peers
-
         r = await self.invoke(
             raw.functions.users.GetUsers(
-                id=user_ids
+                id=[utils.input_peer_to_input_user(peer) for peer in peers]
             )
         )
 
         users = types.List()
 
         for i in r:
-            users.append(types.User._parse(self, i))
+            user = types.User._parse(self, i)
+
+            if user is not None:
+                users.append(user)
 
         return users if is_iterable else users[0] if users else None

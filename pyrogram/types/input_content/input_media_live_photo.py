@@ -16,8 +16,7 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with Pyrogram.  If not, see <http://www.gnu.org/licenses/>.
 
-import io
-import pathlib
+import os
 import re
 from typing import BinaryIO, Callable, List, Optional, Union
 
@@ -38,15 +37,15 @@ class InputMediaLivePhoto(InputMedia):
             Video of the live photo to send.
             Pass a file_id as string to send a video that exists on the Telegram servers or
             pass a file path as string to upload a new video that exists on your local machine or
-            pass a binary file-like object with its attribute “.name” set for in-memory uploads or
-            pass an HTTP URL as a string for Telegram to get a video from the Internet.
+            pass a binary file-like object with its attribute “.name” set for in-memory uploads.
+            HTTP URLs are not supported.
 
         photo (``str`` | ``BinaryIO``):
-            The static photo to send.
-            Pass a file_id as string to send a video that exists on the Telegram servers or
-            pass a file path as string to upload a new video that exists on your local machine or
-            pass a binary file-like object with its attribute “.name” set for in-memory uploads or
-            pass an HTTP URL as a string for Telegram to get a video from the Internet.
+            The static photo of the live photo to send.
+            Pass a file_id as string to send a photo that exists on the Telegram servers or
+            pass a file path as string to upload a new photo that exists on your local machine or
+            pass a binary file-like object with its attribute “.name” set for in-memory uploads.
+            HTTP URLs are not supported.
 
         caption (``str``, *optional*):
             Caption of the video to be sent, 0-1024 characters.
@@ -104,7 +103,11 @@ class InputMediaLivePhoto(InputMedia):
         else:
             peer = await client.resolve_peer(chat_id)
 
-        if isinstance(self.media, io.BytesIO) or pathlib.Path(self.media).is_file():
+        for source in (self.media, self.photo):
+            if isinstance(source, str) and re.match("^https?://", source):
+                raise ValueError("Live photos can't be sent from an HTTP URL; pass a file path, a file object or a file id")
+
+        if InputMediaLivePhoto._is_local(self.media):
             uploaded_media = await client.invoke(
                 raw.functions.messages.UploadMedia(
                     peer=peer,
@@ -113,7 +116,6 @@ class InputMediaLivePhoto(InputMedia):
                         file=await client.save_file(
                             self.media, progress=progress, progress_args=progress_args
                         ),
-                        spoiler=self.has_spoiler,
                         attributes=[
                             raw.types.DocumentAttributeVideo(
                                 duration=0,
@@ -130,7 +132,10 @@ class InputMediaLivePhoto(InputMedia):
                 access_hash=uploaded_media.document.access_hash,
                 file_reference=uploaded_media.document.file_reference
             )
+        else:
+            video = utils.get_input_media_from_file_id(self.media, FileType.VIDEO).id
 
+        if InputMediaLivePhoto._is_local(self.photo):
             uploaded_photo = await client.invoke(
                 raw.functions.messages.UploadMedia(
                     peer=peer,
@@ -145,22 +150,25 @@ class InputMediaLivePhoto(InputMedia):
                 )
             )
 
-            return raw.types.InputMediaPhoto(
-                id=raw.types.InputPhoto(
-                    id=uploaded_photo.photo.id,
-                    access_hash=uploaded_photo.photo.access_hash,
-                    file_reference=uploaded_photo.photo.file_reference,
-                ),
-                live_photo=True,
-                spoiler=self.has_spoiler,
-                video=video
+            photo = raw.types.InputPhoto(
+                id=uploaded_photo.photo.id,
+                access_hash=uploaded_photo.photo.access_hash,
+                file_reference=uploaded_photo.photo.file_reference,
             )
+        else:
+            photo = utils.get_input_media_from_file_id(self.photo, FileType.PHOTO).id
 
-        return utils.get_input_media_from_file_id(
-            self.photo,
-            FileType.PHOTO,
-            has_spoiler=self.has_spoiler,
+        return raw.types.InputMediaPhoto(
+            id=photo,
             live_photo=True,
-            live_photo_video_file_id=self.media,
+            spoiler=self.has_spoiler,
+            video=video
         )
 
+    @staticmethod
+    def _is_local(source: Union[str, BinaryIO]) -> bool:
+        """Whether *source* is a file object or an existing local file rather than a file id."""
+        if not isinstance(source, (str, os.PathLike)):
+            return True
+
+        return os.path.isfile(source)

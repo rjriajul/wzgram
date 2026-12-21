@@ -19,6 +19,7 @@
 from typing import Union, List
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 from pyrogram import types
 
@@ -68,7 +69,7 @@ class GetCommonChats:
 
                 r = await self.invoke(
                     raw.functions.messages.GetCommonChats(
-                        user_id=peer,
+                        user_id=utils.input_peer_to_input_user(peer),
                         max_id=max_id,
                         limit=batch,
                     )

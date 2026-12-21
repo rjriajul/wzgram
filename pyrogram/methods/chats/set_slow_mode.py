@@ -19,6 +19,7 @@
 from typing import Union, Optional
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -55,7 +56,7 @@ class SetSlowMode:
 
         await self.invoke(
             raw.functions.channels.ToggleSlowMode(
-                channel=await self.resolve_peer(chat_id),
+                channel=utils.input_peer_to_input_channel(await self.resolve_peer(chat_id)),
                 seconds=seconds or 0
             )
         )

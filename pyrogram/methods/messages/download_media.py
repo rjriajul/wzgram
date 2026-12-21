@@ -74,7 +74,15 @@ def purchased_paid_media(paid_media_info: "types.PaidMediaInfo") -> Optional[lis
     return media
 
 
-def save_inline_thumbnail(
+def write_inline_thumbnail(directory: str, file_path: str, data: memoryview) -> None:
+    """Create *directory* and write *data* to *file_path*; blocking, so run from an executor."""
+    os.makedirs(directory, exist_ok=True)
+
+    with open(file_path, "wb") as file:
+        file.write(data)
+
+
+async def save_inline_thumbnail(
     client: "pyrogram.Client",
     message: Union["types.StrippedThumbnail", "types.PaidMediaPreview"],
     file_name: str,
@@ -99,11 +107,11 @@ def save_inline_thumbnail(
     if not os.path.isabs(directory):
         directory = client.workdir / (directory or DEFAULT_DOWNLOAD_DIR)
 
-    os.makedirs(directory, exist_ok=True)
     file_path = os.path.abspath(re.sub("\\\\", "/", os.path.join(directory, name)))
 
-    with open(file_path, "wb") as file:
-        file.write(thumbnail.getbuffer())
+    await asyncio.get_running_loop().run_in_executor(
+        client.executor, write_inline_thumbnail, directory, file_path, thumbnail.getbuffer()
+    )
 
     return file_path
 
@@ -265,7 +273,7 @@ class DownloadMedia:
         elif isinstance(message, types.PaidMediaInfo):
             paid_media = purchased_paid_media(message)
         elif isinstance(message, (types.StrippedThumbnail, types.PaidMediaPreview)):
-            return save_inline_thumbnail(self, message, file_name, in_memory)
+            return await save_inline_thumbnail(self, message, file_name, in_memory)
         elif isinstance(message, types.ChatPhoto):
             media = message.big_file_id
         else:

@@ -19,6 +19,7 @@
 from typing import Union, List
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 from pyrogram import types
 
@@ -60,7 +61,7 @@ class CreateGroup:
         r = await self.invoke(
             raw.functions.messages.CreateChat(
                 title=title,
-                users=[await self.resolve_peer(u) for u in users]
+                users=[utils.input_peer_to_input_user(await self.resolve_peer(u)) for u in users]
             )
         )
 

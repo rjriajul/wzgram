@@ -16,6 +16,7 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with Pyrogram.  If not, see <http://www.gnu.org/licenses/>.
 
+import json
 from typing import Union, Optional
 
 import pyrogram
@@ -28,7 +29,11 @@ class SendChatAction:
         chat_id: Union[int, str],
         action: "enums.ChatAction",
         top_msg_id: Optional[int] = None,
-        business_connection_id: Optional[str] = None
+        business_connection_id: Optional[str] = None,
+        progress: int = 0,
+        emoji: Optional[str] = None,
+        message_id: Optional[int] = None,
+        interaction: Optional[Union[dict, str]] = None
     ) -> bool:
         """Tell the other party that something is happening on your side.
 
@@ -49,11 +54,27 @@ class SendChatAction:
             business_connection_id (``str``, *optional*):
                 Unique identifier of the business connection on behalf of which the action will be sent.
 
+            progress (``int``, *optional*):
+                Progress of the upload or import, from 0 to 100. Used only by the upload and history import actions.
+
+            emoji (``str``, *optional*):
+                Emoji of the animation. Required by :obj:`~pyrogram.enums.ChatAction.EMOJI_INTERACTION` and
+                :obj:`~pyrogram.enums.ChatAction.EMOJI_INTERACTION_SEEN`.
+
+            message_id (``int``, *optional*):
+                Identifier of the message the emoji interaction refers to. Required by
+                :obj:`~pyrogram.enums.ChatAction.EMOJI_INTERACTION`.
+
+            interaction (``dict`` | ``str``, *optional*):
+                Interaction data of the emoji animation. A dict is serialized to JSON; a str is sent as is.
+                Required by :obj:`~pyrogram.enums.ChatAction.EMOJI_INTERACTION`.
+
         Returns:
             ``bool``: On success, True is returned.
 
         Raises:
-            ValueError: In case the provided string is not a valid chat action.
+            ValueError: In case the provided string is not a valid chat action, a required argument of the
+                action is missing or progress is out of range.
 
         Example:
             .. code-block:: python
@@ -71,19 +92,48 @@ class SendChatAction:
 
                 # Cancel any current chat action
                 await app.send_chat_action(chat_id, enums.ChatAction.CANCEL)
+
+                # Send "emoji interaction" animation
+                await app.send_chat_action(
+                    chat_id,
+                    enums.ChatAction.EMOJI_INTERACTION,
+                    emoji="👍",
+                    message_id=message_id,
+                    interaction={"v": 1}
+                )
+
+                # Mark "emoji interaction" animation as seen
+                await app.send_chat_action(chat_id, enums.ChatAction.EMOJI_INTERACTION_SEEN, emoji="👍")
         """
 
-        action_name = action.name.lower()
+        if action == enums.ChatAction.EMOJI_INTERACTION:
+            if emoji is None or message_id is None or interaction is None:
+                raise ValueError("EMOJI_INTERACTION requires emoji, message_id and interaction")
 
-        if "upload" in action_name or "history" in action_name:
-            action = action.value(progress=0)
+            raw_action = raw.types.SendMessageEmojiInteraction(
+                emoticon=emoji,
+                msg_id=message_id,
+                interaction=raw.types.DataJSON(
+                    data=interaction if isinstance(interaction, str) else json.dumps(interaction)
+                )
+            )
+        elif action == enums.ChatAction.EMOJI_INTERACTION_SEEN:
+            if emoji is None:
+                raise ValueError("EMOJI_INTERACTION_SEEN requires emoji")
+
+            raw_action = raw.types.SendMessageEmojiInteractionSeen(emoticon=emoji)
+        elif "upload" in action.name.lower() or "history" in action.name.lower():
+            if not 0 <= progress <= 100:
+                raise ValueError("progress must be between 0 and 100")
+
+            raw_action = action.value(progress=progress)
         else:
-            action = action.value()
+            raw_action = action.value()
 
         return await self.invoke(
             raw.functions.messages.SetTyping(
                 peer=await self.resolve_peer(chat_id),
-                action=action,
+                action=raw_action,
                 top_msg_id=top_msg_id
             ),
             business_connection_id=business_connection_id

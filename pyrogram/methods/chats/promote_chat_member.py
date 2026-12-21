@@ -19,7 +19,7 @@
 from typing import Union, Optional
 
 import pyrogram
-from pyrogram import raw, types, errors
+from pyrogram import raw, types, errors, utils
 
 
 class PromoteChatMember:
@@ -70,7 +70,7 @@ class PromoteChatMember:
             await self.invoke(
                 raw.functions.messages.EditChatAdmin(
                     chat_id=chat_id.chat_id,
-                    user_id=user_id,
+                    user_id=utils.input_peer_to_input_user(user_id),
                     is_admin=any(
                         value is True
                         for key, value in vars(privileges).items()
@@ -84,7 +84,7 @@ class PromoteChatMember:
         try:
             raw_chat_member = (await self.invoke(
                 raw.functions.channels.GetParticipant(
-                    channel=chat_id,
+                    channel=utils.input_peer_to_input_channel(chat_id),
                     participant=user_id
                 )
             )).participant
@@ -97,8 +97,8 @@ class PromoteChatMember:
 
         await self.invoke(
             raw.functions.channels.EditAdmin(
-                channel=chat_id,
-                user_id=user_id,
+                channel=utils.input_peer_to_input_channel(chat_id),
+                user_id=utils.input_peer_to_input_user(user_id),
                 admin_rights=raw.types.ChatAdminRights(
                     anonymous=privileges.is_anonymous,
                     change_info=privileges.can_change_info,

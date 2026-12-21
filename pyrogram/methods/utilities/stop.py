@@ -21,6 +21,8 @@ import logging
 import pyrogram
 from pyrogram import utils
 
+from .idle import started_clients
+
 log = logging.getLogger(__name__)
 
 
@@ -69,6 +71,7 @@ class Stop:
 
                 app.run(main())
         """
+        started_clients.discard(self)
 
         async def do_it():
             if self.is_initialized:

@@ -19,6 +19,7 @@
 from typing import Optional, Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw, types
 
 
@@ -52,7 +53,7 @@ class SetContactNote:
 
         r = await self.invoke(
             raw.functions.contacts.UpdateContactNote(
-                id=await self.resolve_peer(user_id),
+                id=utils.input_peer_to_input_user(await self.resolve_peer(user_id)),
                 note=await note.write(self)
                 if note is not None
                 else raw.types.TextWithEntities(text="", entities=[]),

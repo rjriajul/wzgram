@@ -71,7 +71,7 @@ class GetUserPersonalChatMessages:
 
         history = await self.invoke(
             raw.functions.messages.GetPersonalChannelHistory(
-                user_id=await self.resolve_peer(user_id),
+                user_id=utils.input_peer_to_input_user(await self.resolve_peer(user_id)),
                 limit=limit,
                 max_id=max_id,
                 min_id=min_id,

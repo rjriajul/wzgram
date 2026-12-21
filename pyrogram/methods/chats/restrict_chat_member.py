@@ -77,7 +77,7 @@ class RestrictChatMember:
         """
         r = await self.invoke(
             raw.functions.channels.EditBanned(
-                channel=await self.resolve_peer(chat_id),
+                channel=utils.input_peer_to_input_channel(await self.resolve_peer(chat_id)),
                 participant=await self.resolve_peer(user_id),
                 banned_rights=permissions.write(until_date)
             )

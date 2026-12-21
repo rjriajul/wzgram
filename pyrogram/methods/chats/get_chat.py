@@ -19,6 +19,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import errors
 from pyrogram import raw
 from pyrogram import types
 from pyrogram import utils
@@ -54,6 +55,8 @@ class GetChat:
         Raises:
             ValueError: In case the chat invite link points to a chat you haven't joined yet.
 
+            :class:`~pyrogram.errors.PeerIdInvalid`: In case Telegram returns no chat or user for the given *chat_id*.
+
         Example:
             .. code-block:: python
 
@@ -84,24 +87,24 @@ class GetChat:
 
         if force_full:
             if isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
-                r = await self.invoke(raw.functions.channels.GetFullChannel(channel=peer))
+                r = await self.invoke(raw.functions.channels.GetFullChannel(channel=utils.input_peer_to_input_channel(peer)))
             elif isinstance(peer, (raw.types.InputPeerUser, raw.types.InputPeerUserFromMessage, raw.types.InputPeerSelf)):
-                r = await self.invoke(raw.functions.users.GetFullUser(id=peer))
+                r = await self.invoke(raw.functions.users.GetFullUser(id=utils.input_peer_to_input_user(peer)))
             else:
                 r = await self.invoke(raw.functions.messages.GetFullChat(chat_id=peer.chat_id))
 
             return await types.Chat._parse_full(self, r)
 
         if isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
-            r = await self.invoke(raw.functions.channels.GetChannels(id=[peer]))
+            r = await self.invoke(raw.functions.channels.GetChannels(id=[utils.input_peer_to_input_channel(peer)]))
         elif isinstance(peer, (raw.types.InputPeerUser, raw.types.InputPeerUserFromMessage, raw.types.InputPeerSelf)):
-            r = await self.invoke(raw.functions.users.GetUsers(id=[peer]))
+            r = await self.invoke(raw.functions.users.GetUsers(id=[utils.input_peer_to_input_user(peer)]))
         else:
             r = await self.invoke(raw.functions.messages.GetChats(id=[peer.chat_id]))
 
-        return types.Chat._parse_chat(
-            self,
-            r.chats[0]
-            if isinstance(r, (raw.types.messages.Chats, raw.types.messages.ChatsSlice))
-            else r[0]
-        )
+        chats = r.chats if isinstance(r, (raw.types.messages.Chats, raw.types.messages.ChatsSlice)) else r
+
+        if not chats:
+            raise errors.PeerIdInvalid
+
+        return types.Chat._parse_chat(self, chats[0])

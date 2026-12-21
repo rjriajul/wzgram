@@ -19,6 +19,7 @@
 from typing import Union, Optional
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -59,7 +60,7 @@ class SetBotInfoShortDescription:
 
         return await self.invoke(
             raw.functions.bots.SetBotInfo(
-                bot=await self.resolve_peer(for_my_bot) if for_my_bot is not None else None,
+                bot=utils.input_peer_to_input_user(await self.resolve_peer(for_my_bot)) if for_my_bot is not None else None,
                 lang_code=language_code,
                 about=short_description
             )

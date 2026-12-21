@@ -19,6 +19,7 @@
 from typing import Union, Optional
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 from pyrogram.errors import UnknownError
 
@@ -74,7 +75,7 @@ class GetInlineBotResults:
         try:
             return await self.invoke(
                 raw.functions.messages.GetInlineBotResults(
-                    bot=await self.resolve_peer(bot),
+                    bot=utils.input_peer_to_input_user(await self.resolve_peer(bot)),
                     peer=raw.types.InputPeerSelf(),
                     query=query,
                     offset=offset,

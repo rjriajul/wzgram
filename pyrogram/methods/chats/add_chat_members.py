@@ -20,6 +20,7 @@ from typing import Union, List
 
 import pyrogram
 from pyrogram import raw
+from pyrogram import utils
 
 
 class AddChatMembers:
@@ -72,16 +73,16 @@ class AddChatMembers:
                 await self.invoke(
                     raw.functions.messages.AddChatUser(
                         chat_id=peer.chat_id,
-                        user_id=await self.resolve_peer(user_id),
+                        user_id=utils.input_peer_to_input_user(await self.resolve_peer(user_id)),
                         fwd_limit=forward_limit
                     )
                 )
         else:
             await self.invoke(
                 raw.functions.channels.InviteToChannel(
-                    channel=peer,
+                    channel=utils.input_peer_to_input_channel(peer),
                     users=[
-                        await self.resolve_peer(user_id)
+                        utils.input_peer_to_input_user(await self.resolve_peer(user_id))
                         for user_id in user_ids
                     ]
                 )

@@ -19,6 +19,7 @@
 from typing import Optional, Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw, types
 
 
@@ -56,7 +57,7 @@ class CreateBot:
             raw.functions.bots.CreateBot(
                 name=name,
                 username=username,
-                manager_id=await self.resolve_peer(manager_bot_user_id),
+                manager_id=utils.input_peer_to_input_user(await self.resolve_peer(manager_bot_user_id)),
                 via_deeplink=via_link,
             )
         )

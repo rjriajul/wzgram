@@ -82,7 +82,7 @@ class ResolvePeer:
     async def resolve_peer(
         self: "pyrogram.Client",
         peer_id: Union[int, str]
-    ) -> Union[raw.base.InputPeer, raw.base.InputUser, raw.base.InputChannel]:
+    ) -> Union["raw.base.InputPeer", "raw.base.InputUser", "raw.base.InputChannel"]:
         """Get the InputPeer of a known peer id.
         Useful whenever an InputPeer type is required.
 

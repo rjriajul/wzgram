@@ -72,7 +72,7 @@ class TransferChatOwnership:
         r = await self.invoke(
             raw.functions.messages.EditChatCreator(
                 peer=peer_chat,
-                user_id=peer_user,
+                user_id=utils.input_peer_to_input_user(peer_user),
                 password=utils.compute_password_check(
                     await self.invoke(raw.functions.account.GetPassword()),
                     password

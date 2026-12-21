@@ -19,6 +19,7 @@
 from typing import List, Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw, types
 
 
@@ -54,7 +55,7 @@ class DeleteContacts:
 
         r = await self.invoke(
             raw.functions.contacts.DeleteContacts(
-                id=[await self.resolve_peer(i) for i in user_ids]
+                id=[utils.input_peer_to_input_user(await self.resolve_peer(i)) for i in user_ids]
             )
         )
 

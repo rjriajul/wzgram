@@ -19,6 +19,7 @@
 from typing import Union, Optional
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw, enums
 
 
@@ -60,7 +61,7 @@ class GetWebAppUrl:
 
         r = await self.invoke(
             raw.functions.messages.RequestSimpleWebView(
-                bot=await self.resolve_peer(bot_user_id),
+                bot=utils.input_peer_to_input_user(await self.resolve_peer(bot_user_id)),
                 platform=platform.value,
                 from_side_menu=True if url is None else None,
                 url=url

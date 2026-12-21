@@ -106,7 +106,7 @@ class GetMessages:
                     r = await self.invoke(raw.functions.messages.GetFullChat(chat_id=peer.chat_id))
                     pinned_msg_id = r.full_chat.pinned_msg_id
                 else:
-                    r = await self.invoke(raw.functions.users.GetFullUser(id=peer))
+                    r = await self.invoke(raw.functions.users.GetFullUser(id=utils.input_peer_to_input_user(peer)))
                     pinned_msg_id = r.full_user.pinned_msg_id
 
                 if not pinned_msg_id:
@@ -131,7 +131,7 @@ class GetMessages:
             replies = (1 << 31) - 1
 
         if isinstance(peer, (raw.types.InputPeerChannel, raw.types.InputPeerChannelFromMessage)):
-            rpc = raw.functions.channels.GetMessages(channel=peer, id=ids)
+            rpc = raw.functions.channels.GetMessages(channel=utils.input_peer_to_input_channel(peer), id=ids)
         else:
             rpc = raw.functions.messages.GetMessages(id=ids)
 

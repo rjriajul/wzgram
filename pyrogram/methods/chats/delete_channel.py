@@ -19,6 +19,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -45,7 +46,7 @@ class DeleteChannel:
         """
         await self.invoke(
             raw.functions.channels.DeleteChannel(
-                channel=await self.resolve_peer(chat_id)
+                channel=utils.input_peer_to_input_channel(await self.resolve_peer(chat_id))
             )
         )
 

@@ -100,8 +100,35 @@ worker in a thread pool — run the client in its own loop and hand work to it:
         return future.result(timeout=30)
 
 :py:func:`asyncio.run_coroutine_threadsafe` is the supported way across a thread boundary.
-Do not call :py:func:`asyncio.run` per request — each call builds and tears down a loop, and
-the client belongs to the loop it was started on.
+Do not call :py:func:`asyncio.run` per request: each call builds and tears down a loop, and the
+client has to reconnect on every new one.
+
+A started client follows the event loop it is used on, one loop at a time. Start it in one
+:py:func:`asyncio.run` and use it in the next, and it reconnects there: the first method you
+call moves it, and so does :func:`~pyrogram.idle`, which needs no call first. From then on its
+updates reach your handlers on the new loop, and whatever it still had running on the old one
+is cancelled there. :func:`~pyrogram.idle` leaves alone a client whose loop is still running,
+like the background loop above. Never use one client from two loops at the same time.
+
+.. code-block:: python
+
+    import asyncio
+
+    from wzgram import Client, idle
+
+    app = Client("my_account")
+
+    asyncio.run(app.start())
+
+    ...  # anything else that needs its own asyncio.run
+
+
+    async def main():
+        await idle()  # updates are handled on this loop
+        await app.stop()
+
+
+    asyncio.run(main())
 
 Blocking calls inside handlers
 ------------------------------

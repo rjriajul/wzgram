@@ -19,6 +19,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -40,7 +41,7 @@ class GetManagedBotToken:
         """
         r = await self.invoke(
             raw.functions.bots.ExportBotToken(
-                bot=await self.resolve_peer(user_id),
+                bot=utils.input_peer_to_input_user(await self.resolve_peer(user_id)),
                 revoke=False
             )
         )

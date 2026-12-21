@@ -1548,7 +1548,7 @@ class TestGiftsAndCommunities:
         action = raw.types.MessageActionChatJoinedViaCommunity(community_id=42)
         parsed = types.CommunityChatJoined._parse(Mock(), action, {})
 
-        assert parsed.community_id == 42
+        assert parsed.community_id == -1000000000042
         assert enums.MessageServiceType.COMMUNITY_CHAT_JOINED
 SEND_METHODS = (
     "send_message",
@@ -2043,7 +2043,7 @@ class TestCommunityLookupIsGuarded:
 
         parsed = types.CommunityChatJoined._parse(Mock(), action, {42: channel})
 
-        assert parsed.community_id == 42
+        assert parsed.community_id == -1000000000042
         assert parsed.community is None
 
     def test_a_community_still_resolves(self):

@@ -67,9 +67,7 @@ def get_input_media_from_file_id(
     ttl_seconds: Optional[int] = None,
     has_spoiler: Optional[bool] = None,
     video_cover: Optional["raw.types.InputPhoto"] = None,
-    video_start_timestamp: Optional[int] = None,
-    live_photo: Optional[bool] = None,
-    live_photo_video_file_id: Optional[str] = None
+    video_start_timestamp: Optional[int] = None
 ) -> Union["raw.types.InputMediaPhoto", "raw.types.InputMediaDocument"]:
     """Construct an InputMedia object from a file_id.
 
@@ -91,12 +89,6 @@ def get_input_media_from_file_id(
 
         video_start_timestamp (``int``, *optional*):
             Start timestamp for the video in seconds.
-
-        live_photo (``bool``, *optional*):
-            Pass True if the photo is a live photo.
-
-        live_photo_video_file_id (``str``, *optional*):
-            File identifier of the live photo video counterpart.
 
     Returns:
         :obj:`~pyrogram.raw.types.InputMediaPhoto` | :obj:`~pyrogram.raw.types.InputMediaDocument`:
@@ -126,12 +118,7 @@ def get_input_media_from_file_id(
                 file_reference=decoded.file_reference
             ),
             spoiler=has_spoiler,
-            ttl_seconds=ttl_seconds,
-            live_photo=live_photo,
-            video=get_input_media_from_file_id(
-                live_photo_video_file_id,
-                expected_file_type=FileType.VIDEO
-            ).id if live_photo else None
+            ttl_seconds=ttl_seconds
         )
 
     if file_type in DOCUMENT_TYPES:
@@ -459,32 +446,56 @@ def get_peer_id(peer: Union[raw.base.Peer, raw.base.InputPeer, raw.base.Requeste
     raise ValueError(f"Peer type invalid: {peer}")
 
 
-def input_peer_to_input_user(
-    peer: Union["raw.types.InputPeerUser", "raw.types.InputPeerUserFromMessage"]
-) -> Union["raw.types.InputUser", "raw.types.InputUserFromMessage"]:
-    """Turn a user's InputPeer into the InputUser that names the same user.
+def input_peer_to_input_user(peer: "raw.base.InputPeer") -> "raw.base.InputUser":
+    """Turn an InputPeer into the InputUser that names the same user.
 
-    A user known only from a message they sent has no access hash, so it is
-    named through that message instead.
+    ``InputPeerUser`` becomes ``InputUser``, ``InputPeerUserFromMessage`` becomes
+    ``InputUserFromMessage`` (a user known only from a message they sent has no
+    access hash, so it is named through that message) and ``InputPeerSelf``
+    becomes ``InputUserSelf``. Anything else, including a value that already is an
+    InputUser, is returned unchanged. Never raises.
+
+    Parameters:
+        peer (:obj:`~pyrogram.raw.base.InputPeer`):
+            The peer to convert.
+
+    Returns:
+        :obj:`~pyrogram.raw.base.InputUser`: The converted user, or ``peer`` itself.
     """
+    if isinstance(peer, raw.types.InputPeerUser):
+        return raw.types.InputUser(user_id=peer.user_id, access_hash=peer.access_hash)
+
     if isinstance(peer, raw.types.InputPeerUserFromMessage):
         return raw.types.InputUserFromMessage(peer=peer.peer, msg_id=peer.msg_id, user_id=peer.user_id)
 
-    return raw.types.InputUser(user_id=peer.user_id, access_hash=peer.access_hash)
+    if isinstance(peer, raw.types.InputPeerSelf):
+        return raw.types.InputUserSelf()
+
+    return peer
 
 
-def input_peer_to_input_channel(
-    peer: Union["raw.types.InputPeerChannel", "raw.types.InputPeerChannelFromMessage"]
-) -> Union["raw.types.InputChannel", "raw.types.InputChannelFromMessage"]:
-    """Turn a channel's InputPeer into the InputChannel that names the same channel.
+def input_peer_to_input_channel(peer: "raw.base.InputPeer") -> "raw.base.InputChannel":
+    """Turn an InputPeer into the InputChannel that names the same channel.
 
-    A channel known only from a message it sent has no access hash, so it is
-    named through that message instead.
+    ``InputPeerChannel`` becomes ``InputChannel`` and ``InputPeerChannelFromMessage``
+    becomes ``InputChannelFromMessage`` (a channel known only from a message has no
+    access hash, so it is named through that message). Anything else, including a
+    value that already is an InputChannel, is returned unchanged. Never raises.
+
+    Parameters:
+        peer (:obj:`~pyrogram.raw.base.InputPeer`):
+            The peer to convert.
+
+    Returns:
+        :obj:`~pyrogram.raw.base.InputChannel`: The converted channel, or ``peer`` itself.
     """
+    if isinstance(peer, raw.types.InputPeerChannel):
+        return raw.types.InputChannel(channel_id=peer.channel_id, access_hash=peer.access_hash)
+
     if isinstance(peer, raw.types.InputPeerChannelFromMessage):
         return raw.types.InputChannelFromMessage(peer=peer.peer, msg_id=peer.msg_id, channel_id=peer.channel_id)
 
-    return raw.types.InputChannel(channel_id=peer.channel_id, access_hash=peer.access_hash)
+    return peer
 
 
 async def resolve_peer_id(client: "pyrogram.Client", peer: Union[int, str]) -> int:

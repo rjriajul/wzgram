@@ -19,6 +19,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -49,7 +50,7 @@ class EditUserStarSubscription:
         """
         return await self.invoke(
             raw.functions.payments.BotCancelStarsSubscription(
-                user_id=await self.resolve_peer(user_id),
+                user_id=utils.input_peer_to_input_user(await self.resolve_peer(user_id)),
                 charge_id=telegram_payment_charge_id,
                 restore=not is_canceled,
             )

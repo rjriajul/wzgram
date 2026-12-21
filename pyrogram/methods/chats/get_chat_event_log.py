@@ -19,6 +19,7 @@
 from typing import Union, List, AsyncGenerator, Optional
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 from pyrogram import types
 
@@ -80,14 +81,14 @@ class GetChatEventLog:
         while True:
             r: raw.base.channels.AdminLogResults = await self.invoke(
                 raw.functions.channels.GetAdminLog(
-                    channel=await self.resolve_peer(chat_id),
+                    channel=utils.input_peer_to_input_channel(await self.resolve_peer(chat_id)),
                     q=query,
                     min_id=0,
                     max_id=offset_id,
                     limit=limit,
                     events_filter=filters.write() if filters else None,
                     admins=(
-                        [await self.resolve_peer(i) for i in user_ids]
+                        [utils.input_peer_to_input_user(await self.resolve_peer(i)) for i in user_ids]
                         if user_ids
                         else None
                     )

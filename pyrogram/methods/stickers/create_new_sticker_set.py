@@ -19,6 +19,7 @@
 from typing import List, Optional, Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import enums, raw, types
 
 
@@ -82,7 +83,7 @@ class CreateNewStickerSet:
         """
         r = await self.invoke(
             raw.functions.stickers.CreateStickerSet(
-                user_id=await self.resolve_peer(user_id),
+                user_id=utils.input_peer_to_input_user(await self.resolve_peer(user_id)),
                 title=title,
                 short_name=name,
                 stickers=[await sticker.write(self, user_id) for sticker in stickers],

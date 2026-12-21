@@ -24,6 +24,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 from pyrogram import types
 
@@ -51,7 +52,7 @@ class AllowBotSendMessage:
 
         r = await self.invoke(
             raw.functions.bots.AllowSendMessage(
-                bot=await self.resolve_peer(bot),
+                bot=utils.input_peer_to_input_user(await self.resolve_peer(bot)),
             )
         )
 

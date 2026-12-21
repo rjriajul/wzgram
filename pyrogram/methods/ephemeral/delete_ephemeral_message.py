@@ -19,6 +19,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -55,7 +56,7 @@ class DeleteEphemeralMessage:
         return await self.invoke(
             raw.functions.ephemeral.DeleteMessage(
                 peer=await self.resolve_peer(chat_id),
-                receiver_id=await self.resolve_peer(receiver_id),
+                receiver_id=utils.input_peer_to_input_user(await self.resolve_peer(receiver_id)),
                 id=message_id
             )
         )

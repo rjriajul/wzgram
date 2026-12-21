@@ -45,7 +45,7 @@ async def edit_ephemeral(
     r = await client.invoke(
         raw.functions.ephemeral.EditMessage(
             peer=await client.resolve_peer(chat_id),
-            receiver_id=await client.resolve_peer(receiver_id),
+            receiver_id=utils.input_peer_to_input_user(await client.resolve_peer(receiver_id)),
             id=message_id,
             message=message,
             entities=entities or None,

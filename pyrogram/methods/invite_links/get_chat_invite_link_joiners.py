@@ -19,6 +19,7 @@
 from typing import Union, Optional, AsyncGenerator
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 from pyrogram import types
 
@@ -66,7 +67,7 @@ class GetChatInviteLinkJoiners:
                     link=invite_link,
                     limit=limit,
                     offset_date=offset_date,
-                    offset_user=offset_user
+                    offset_user=utils.input_peer_to_input_user(offset_user) if offset_user is not None else None
                 )
             )
 

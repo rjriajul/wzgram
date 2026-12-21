@@ -20,7 +20,7 @@ import asyncio
 from typing import Union, Iterable
 
 import pyrogram
-from pyrogram import raw
+from pyrogram import raw, utils
 from .input_privacy_rule import InputPrivacyRule
 
 
@@ -42,7 +42,7 @@ class InputPrivacyRuleAllowUsers(InputPrivacyRule):
 
     async def write(self, client: "pyrogram.Client"):
         users = list(self.chat_ids) if not isinstance(self.chat_ids, (int, str)) else [self.chat_ids]
-        users = await asyncio.gather(*[client.resolve_peer(i) for i in users])
+        users = [utils.input_peer_to_input_user(p) for p in await asyncio.gather(*[client.resolve_peer(i) for i in users])]
 
         return raw.types.InputPrivacyValueAllowUsers(users=users)
 

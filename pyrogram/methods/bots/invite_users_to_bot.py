@@ -19,6 +19,7 @@
 from typing import Iterable, Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -59,7 +60,7 @@ class InviteUsersToBot:
 
         return await self.invoke(
             raw.functions.messages.InviteUsersToBot(
-                bot=await self.resolve_peer(bot_id),
-                users=users,
+                bot=utils.input_peer_to_input_user(await self.resolve_peer(bot_id)),
+                users=[utils.input_peer_to_input_user(user) for user in users],
             )
         )

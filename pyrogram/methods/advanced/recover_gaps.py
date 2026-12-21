@@ -21,6 +21,7 @@ import logging
 from typing import Iterable, Optional, Tuple, Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 from pyrogram.errors import ChannelInvalid, ChannelPrivate, PeerIdInvalid, PersistentTimestampInvalid, PersistentTimestampOutdated
 from pyrogram.utils import ZERO_CHANNEL_ID
@@ -90,7 +91,7 @@ class RecoverGaps:
 
                     diff = await self.invoke(
                         raw.functions.updates.GetChannelDifference(
-                            channel=await self.resolve_peer(id),
+                            channel=utils.input_peer_to_input_channel(await self.resolve_peer(id)),
                             filter=raw.types.ChannelMessagesFilterEmpty(),
                             pts=local_pts,
                             limit=10000,

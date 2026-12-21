@@ -20,7 +20,7 @@ import re
 from typing import Optional
 
 import pyrogram
-from pyrogram import raw, enums
+from pyrogram import raw, enums, utils
 from pyrogram import types
 from ..object import Object
 
@@ -192,7 +192,7 @@ class MessageEntity(Object):
             args.pop(arg)
 
         if self.user:
-            args["user_id"] = await self._client.resolve_peer(self.user.id)
+            args["user_id"] = utils.input_peer_to_input_user(await self._client.resolve_peer(self.user.id))
 
         if not self.url:
             args.pop("url")

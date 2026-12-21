@@ -17,7 +17,7 @@
 #  along with Pyrogram.  If not, see <http://www.gnu.org/licenses/>.
 
 import pyrogram
-from pyrogram import raw
+from pyrogram import raw, utils
 
 
 class TransferBusinessAccountStars:
@@ -49,11 +49,11 @@ class TransferBusinessAccountStars:
             bot_id = self.me.id
         else:
             bot_id = (
-                await self.invoke(raw.functions.users.GetUsers(id=[raw.types.InputPeerSelf()]))
+                await self.invoke(raw.functions.users.GetUsers(id=[raw.types.InputUserSelf()]))
             )[0].id
 
         invoice = raw.types.InputInvoiceBusinessBotTransferStars(
-            bot=await self.resolve_peer(bot_id), stars=star_count
+            bot=utils.input_peer_to_input_user(await self.resolve_peer(bot_id)), stars=star_count
         )
 
         payment_form = await self.invoke(

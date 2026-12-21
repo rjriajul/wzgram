@@ -159,10 +159,8 @@ To strictly use this mode, pass :obj:`~pyrogram.enums.ParseMode.MARKDOWN` to the
 
 .. note::
 
-    There is no Markdown syntax for **blockquotes** or **custom emoji**. A leading ``>`` is
-    sent as a literal ``>``, and ``![emoji](tg://emoji?id=...)`` parses as a text link. Use
-    ``<blockquote>`` and ``<tg-emoji>`` instead — in HTML mode, or mixed into the default
-    combined mode.
+    Custom emoji are written as ``![👍](tg://emoji?id=5469770542288478598)`` and formatted dates as
+    ``![today](tg://time?unix=1735689600&format=d)``.
 
 .. code-block:: text
 
@@ -187,6 +185,41 @@ To strictly use this mode, pass :obj:`~pyrogram.enums.ParseMode.MARKDOWN` to the
     [text URL](https://wzgram.com/)
 
     [text user mention](tg://user?id=123456789)
+
+    [link with (parentheses)](https://en.wikipedia.org/wiki/Python_(programming_language))
+
+    >block quotation
+    >continued
+
+    **>expandable block quotation
+    >hidden by default||
+
+Link text may span several lines and contain other styles, including inline code. A url may contain
+parentheses as long as they are balanced. To put a code block inside a quote, start every line of it with ``>``,
+the fence lines included. A single backtick with no closing one is kept as a plain backtick.
+
+**Escaping**: put a backslash before a character to send it as written instead of as markup.
+
+- ``\``, :literal:`\``, ``[``, ``]``, ``>`` and ``!`` can always be escaped.
+- ``*``, ``_``, ``~``, ``|`` and ``-`` can be escaped where the same character is right next to them, which is where
+  they could form a delimiter such as ``**`` or ``--``.
+- ``(`` and ``)`` can be escaped right after a ``]``, to keep ``[text]`` followed by ``(text)`` from becoming a link.
+
+A backslash anywhere else is kept as text.
+
+.. code-block:: text
+
+    \*\*not bold\*\*    →  **not bold**
+    \>not a quote      →  >not a quote
+    C:\Users           →  C:\Users
+    ¯\_(ツ)_/¯          →  ¯\_(ツ)_/¯
+    \(x\)              →  \(x\)
+
+Inside inline code and code blocks only ``\``, :literal:`\`` and ``>`` can be escaped, and inside a link url only
+``\``, ``(`` and ``)``. HTML tags, and the content of HTML ``<pre>`` and ``<code>`` elements, are never changed by
+the Markdown parser. Formatted text that wzgram turns back into Markdown, such as ``message.text.markdown``,
+is escaped this way. In :obj:`~pyrogram.enums.ParseMode.MARKDOWN` it reads back unchanged; in the default mode,
+text that looks like HTML (``<b>``, ``&amp;``) is still read as HTML.
 
 
 **Example**:

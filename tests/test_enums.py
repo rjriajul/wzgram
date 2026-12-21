@@ -87,10 +87,24 @@ def test_chat_action():
 
 
 def test_chat_action_all_constructible():
+    from pyrogram import raw
+
     # mirrors send_chat_action: every member must build with no caller-supplied data
+    needs_args = {enums.ChatAction.EMOJI_INTERACTION, enums.ChatAction.EMOJI_INTERACTION_SEEN}
+
     for m in enums.ChatAction:
+        if m in needs_args:
+            continue
+
         name = m.name.lower()
         m.value(progress=0) if "upload" in name or "history" in name else m.value()
+
+    assert enums.ChatAction.EMOJI_INTERACTION.value(
+        emoticon="👍",
+        msg_id=1,
+        interaction=raw.types.DataJSON(data="{}")
+    )
+    assert enums.ChatAction.EMOJI_INTERACTION_SEEN.value(emoticon="👍")
 
 
 def test_chat_member_status():

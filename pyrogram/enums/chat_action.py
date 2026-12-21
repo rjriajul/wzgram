@@ -21,7 +21,7 @@ from .auto_name import AutoName
 
 
 class ChatAction(AutoName):
-    """Chat action enumeration used in :obj:`~pyrogram.types.ChatEvent`."""
+    """Chat action enumeration used in :meth:`~pyrogram.Client.send_chat_action`."""
 
     TYPING = raw.types.SendMessageTypingAction
     "Typing text message"
@@ -67,6 +67,12 @@ class ChatAction(AutoName):
 
     CHOOSE_STICKER = raw.types.SendMessageChooseStickerAction
     "Choosing sticker"
+
+    EMOJI_INTERACTION = raw.types.SendMessageEmojiInteraction
+    "Emoji interaction animation. Requires ``emoji``, ``message_id`` and ``interaction`` in :meth:`~pyrogram.Client.send_chat_action`"
+
+    EMOJI_INTERACTION_SEEN = raw.types.SendMessageEmojiInteractionSeen
+    "Emoji interaction animation was watched. Requires ``emoji`` in :meth:`~pyrogram.Client.send_chat_action`"
 
     CANCEL = raw.types.SendMessageCancelAction
     "Cancel ongoing chat action"

@@ -19,6 +19,7 @@
 from typing import Union, BinaryIO, Optional
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 
 
@@ -138,7 +139,7 @@ class SetBotProfilePhoto:
                 await self.invoke(
                     raw.functions.photos.UpdateProfilePhoto(
                         id=raw.types.InputPhotoEmpty(),
-                        bot=bot
+                        bot=utils.input_peer_to_input_user(bot)
                     )
                 )
             )
@@ -146,7 +147,7 @@ class SetBotProfilePhoto:
         return bool(
             await self.invoke(
                 raw.functions.photos.UploadProfilePhoto(
-                    bot=bot,
+                    bot=utils.input_peer_to_input_user(bot),
                     file=await self.save_file(photo),
                     video=await self.save_file(video)
                 )

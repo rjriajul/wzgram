@@ -20,6 +20,7 @@
 from typing import Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw, types
 
 
@@ -51,7 +52,7 @@ class SuggestBirthday:
         """
         await self.invoke(
             raw.functions.users.SuggestBirthday(
-                id=await self.resolve_peer(chat_id),
+                id=utils.input_peer_to_input_user(await self.resolve_peer(chat_id)),
                 birthday=birthday.write()
             )
         )

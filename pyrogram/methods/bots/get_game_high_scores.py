@@ -74,7 +74,7 @@ class GetGameHighScores:
                 self, unpacked.dc_id,
                 raw.functions.messages.GetInlineGameHighScores(
                     id=unpacked,
-                    user_id=await self.resolve_peer(user_id)
+                    user_id=utils.input_peer_to_input_user(await self.resolve_peer(user_id))
                 )
             )
         elif chat_id is not None and message_id is not None:
@@ -82,7 +82,7 @@ class GetGameHighScores:
                 raw.functions.messages.GetGameHighScores(
                     peer=await self.resolve_peer(chat_id),
                     id=message_id,
-                    user_id=await self.resolve_peer(user_id)
+                    user_id=utils.input_peer_to_input_user(await self.resolve_peer(user_id))
                 )
             )
         else:

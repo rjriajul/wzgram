@@ -20,6 +20,7 @@
 from typing import Optional, Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw
 from pyrogram import types
 
@@ -63,7 +64,7 @@ class StartBot:
 
         r = await self.invoke(
             raw.functions.messages.StartBot(
-                bot=peer,
+                bot=utils.input_peer_to_input_user(peer),
                 peer=peer,
                 random_id=self.rnd_id(),
                 start_param=param

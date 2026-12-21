@@ -34,6 +34,8 @@ class Chat(Object):
     Parameters:
         id (``int``, *optional*):
             Unique identifier for this chat.
+            Communities use the same form as channels: ``-100`` followed by the community id,
+            which :meth:`~pyrogram.Client.resolve_peer` resolves to an input channel peer.
 
         type (:obj:`~pyrogram.enums.ChatType`, *optional*):
             Type of chat.
@@ -1059,10 +1061,8 @@ class Chat(Object):
         if community is None:
             return None
 
-        peer_id = community.id
-
         return Chat(
-            id=peer_id,
+            id=utils.get_channel_id(community.id),
             type=enums.ChatType.COMMUNITY,
             title=community.title,
             is_creator=getattr(community, "creator", None),
@@ -1074,7 +1074,7 @@ class Chat(Object):
         )
 
     @staticmethod
-    def _parse_chat(client, chat: Union[raw.types.Chat, raw.types.User, raw.types.Channel, raw.types.Community]) -> Optional["Chat"]:
+    def _parse_chat(client, chat: Union["raw.types.Chat", "raw.types.User", "raw.types.Channel", "raw.types.Community"]) -> Optional["Chat"]:
         if isinstance(chat, (raw.types.Chat, raw.types.ChatForbidden, raw.types.ChatEmpty)):
             return Chat._parse_chat_chat(client, chat)
         elif isinstance(chat, (raw.types.User, raw.types.UserEmpty)):

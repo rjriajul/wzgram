@@ -19,6 +19,7 @@
 from typing import AsyncGenerator, Optional, Union
 
 import pyrogram
+from pyrogram import utils
 from pyrogram import raw, types
 
 
@@ -63,7 +64,7 @@ class GetChatAudios:
         while True:
             r = await self.invoke(
                 raw.functions.users.GetSavedMusic(
-                    id=peer_id,
+                    id=utils.input_peer_to_input_user(peer_id),
                     offset=offset,
                     limit=limit,
                     hash=0

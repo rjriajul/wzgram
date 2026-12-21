@@ -187,7 +187,7 @@ class HTML:
             if isinstance(entity, raw.types.InputMessageEntityMentionName):
                 try:
                     if self.client is not None:
-                        entity.user_id = await self.client.resolve_peer(entity.user_id)
+                        entity.user_id = pyrogram.utils.input_peer_to_input_user(await self.client.resolve_peer(entity.user_id))
                 except PeerIdInvalid:
                     continue
 

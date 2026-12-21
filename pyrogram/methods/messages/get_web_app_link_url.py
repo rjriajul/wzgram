@@ -19,7 +19,7 @@
 from typing import Union, Optional
 
 import pyrogram
-from pyrogram import raw, enums
+from pyrogram import raw, enums, utils
 
 
 class GetWebAppLinkUrl:
@@ -70,7 +70,7 @@ class GetWebAppLinkUrl:
             raw.functions.messages.RequestAppWebView(
                 peer=await self.resolve_peer(chat_id),
                 app=raw.types.InputBotAppShortName(
-                    bot_id=await self.resolve_peer(bot_user_id),
+                    bot_id=utils.input_peer_to_input_user(await self.resolve_peer(bot_user_id)),
                     short_name=web_app_short_name
                 ),
                 platform=platform.value,
