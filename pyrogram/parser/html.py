@@ -231,7 +231,7 @@ class HTML:
             elif entity_type == MessageEntityType.PRE:
                 language = getattr(entity, "language", "") or ""
                 if language:
-                    start_tag = f'<pre><code class="language-{language}">'
+                    start_tag = f'<pre><code class="language-{html.escape(language, quote=True)}">'
                     end_tag = "</code></pre>"
                 else:
                     start_tag = "<pre>"
@@ -249,7 +249,7 @@ class HTML:
                 end_tag = f"</{name}>"
             elif entity_type == MessageEntityType.TEXT_LINK:
                 url = entity.url
-                start_tag = f'<a href="{url}">'
+                start_tag = f'<a href="{html.escape(url, quote=True)}">'
                 end_tag = "</a>"
             elif entity_type == MessageEntityType.TEXT_MENTION:
                 user = entity.user
@@ -257,12 +257,12 @@ class HTML:
                 end_tag = "</a>"
             elif entity_type == MessageEntityType.CUSTOM_EMOJI:
                 custom_emoji_id = entity.custom_emoji_id
-                start_tag = f'<tg-emoji emoji-id="{custom_emoji_id}">'
+                start_tag = f'<tg-emoji emoji-id="{html.escape(str(custom_emoji_id), quote=True)}">'
                 end_tag = "</tg-emoji>"
             elif entity_type == MessageEntityType.DATE_TIME:
                 unix_time = getattr(entity, "unix_time", 0) or 0
                 dt_format = getattr(entity, "date_time_format", "") or ""
-                start_tag = f'<tg-time unix="{unix_time}" format="{dt_format}">'
+                start_tag = f'<tg-time unix="{html.escape(str(unix_time), quote=True)}" format="{html.escape(dt_format, quote=True)}">'
                 end_tag = "</tg-time>"
             else:
                 return

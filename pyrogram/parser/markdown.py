@@ -145,7 +145,7 @@ class Markdown:
                 markup = None
 
                 if bang:
-                    parsed = urllib.parse.urlparse(url)
+                    parsed = urllib.parse.urlparse(html.unescape(url))
                     params = urllib.parse.parse_qs(parsed.query)
 
                     if parsed.scheme == "tg" and parsed.netloc == "emoji":
@@ -158,7 +158,7 @@ class Markdown:
 
                         if unix_time.isdigit():
                             markup = DATE_TIME_MARKUP.format(
-                                unix_time, params.get("format", [""])[0], text_url
+                                unix_time, html.escape(params.get("format", [""])[0], quote=True), text_url
                             )
 
                 if markup is None:
