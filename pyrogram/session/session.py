@@ -627,7 +627,9 @@ class Session:
             try:
                 await self.send(raw.types.MsgsAck(msg_ids=ack_ids), False)
             except OSError:
-                pass
+                # Still owed: keep them for the next flush
+                async with self._handler_lock:
+                    self.pending_acks.update(ack_ids)
 
     async def ping_worker(self):
         log.info("PingTask started")
@@ -749,7 +751,13 @@ class Session:
 
         log.debug("Sending %s acks", len(ack_ids))
 
-        await self.send(raw.types.MsgsAck(msg_ids=ack_ids), False)
+        try:
+            await self.send(raw.types.MsgsAck(msg_ids=ack_ids), False)
+        except BaseException:
+            # Still owed: keep them for the next flush
+            async with self._handler_lock:
+                self.pending_acks.update(ack_ids)
+            raise
 
     def _schedule_update(self, body):
         if self._pending_updates >= Session.MAX_PENDING_UPDATES:
