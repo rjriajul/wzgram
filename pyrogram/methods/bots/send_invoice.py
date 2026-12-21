@@ -120,7 +120,7 @@ class SendInvoice:
                 The maximum accepted amount for tips in the smallest units of the currency (integer, **not** float/double). For example, for a maximum tip of ``US$ 1.45`` pass ``max_tip_amount = 145``. See the exp parameter in `currencies.json <https://core.telegram.org/bots/payments/currencies.json>`_, it shows the number of digits past the decimal point for each currency (2 for the majority of currencies). Defaults to 0. Not supported for payments in `Telegram Stars <https://t.me/BotNews/90>`_.
 
             suggested_tip_amounts (List of ``int``, *optional*):
-                An array of suggested amounts of tips in the smallest units of the currency (integer, **not** float/double). At most 4 suggested tip amounts can be specified. The suggested tip amounts must be positive, passed in a strictly increased order and must not exceed ``max_tip_amount``. Must be passed together with ``max_tip_amount``: the two share a single flag in the invoice payload, so one without the other is not representable.
+                An array of suggested amounts of tips in the smallest units of the currency (integer, **not** float/double). At most 4 suggested tip amounts can be specified. The suggested tip amounts must be positive, passed in a strictly increased order and must not exceed ``max_tip_amount``. Requires ``max_tip_amount``.
 
             start_parameter (``str``, *optional*):
                 Unique deep-linking parameter. If left empty, **forwarded copies** of the sent message will have a Pay button, allowing multiple users to pay directly from the forwarded message, using the same invoice. If non-empty, forwarded copies of the sent message will have a URL button with a deep link to the bot (instead of a Pay button), with the value used as the start parameter.
@@ -238,8 +238,8 @@ class SendInvoice:
             :obj:`~pyrogram.types.Message`: On success, the sent invoice message is returned.
 
         """
-        if (max_tip_amount is not None) != bool(suggested_tip_amounts):
-            raise ValueError("max_tip_amount and suggested_tip_amounts must be passed together")
+        if suggested_tip_amounts and max_tip_amount is None:
+            raise ValueError("suggested_tip_amounts requires max_tip_amount")
 
         if reply_parameters is None:
             if reply_to_message_id is not None:
@@ -277,7 +277,7 @@ class SendInvoice:
                 phone_to_provider=send_phone_number_to_provider,
                 email_to_provider=send_email_to_provider,
                 max_tip_amount=max_tip_amount,
-                suggested_tip_amounts=suggested_tip_amounts or None,
+                suggested_tip_amounts=(suggested_tip_amounts or []) if max_tip_amount is not None else None,
                 recurring=True if subscription_period is not None else None,
                 subscription_period=subscription_period,
                 terms_url=terms_url

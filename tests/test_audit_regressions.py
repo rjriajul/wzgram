@@ -1,6 +1,7 @@
 import asyncio
 import inspect
 import io
+import sys
 from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -6138,7 +6139,7 @@ async def test_business_stop_poll_closes_the_poll_without_reading_the_chat():
     assert client.sent[0].media.poll.closed is True
 
 
-async def test_set_game_score_on_an_inline_message_returns_true_and_edits_by_default():
+async def test_set_game_score_on_an_inline_message_returns_true_and_edits_by_default(monkeypatch):
     client = pyrogram.Client("game", api_id=1, api_hash="x", in_memory=True)
     sent = []
 
@@ -6149,8 +6150,12 @@ async def test_set_game_score_on_an_inline_message_returns_true_and_edits_by_def
         sent.append(query)
         return True
 
+    async def invoke_inline(client, dc_id, query, *args, **kwargs):
+        return await invoke(query)
+
     client.resolve_peer = resolve_peer
     client.invoke = invoke
+    monkeypatch.setattr(sys.modules["pyrogram.methods.bots.set_game_score"], "invoke_inline", invoke_inline)
     inline_message_id = utils.pack_inline_message_id(
         raw.types.InputBotInlineMessageID(dc_id=2, id=1, access_hash=2)
     )

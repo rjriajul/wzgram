@@ -64,6 +64,9 @@ async def as_ephemeral(
     if parameters is None:
         return request
 
+    if parameters.receiver_user_id is None and parameters.callback_query_id is None:
+        raise ValueError("receiver_user_id or callback_query_id is required")
+
     dropped = [
         name for name in UNSUPPORTED
         if getattr(request, name, None) not in (None, False)
@@ -78,7 +81,11 @@ async def as_ephemeral(
 
     return raw.functions.ephemeral.SendMessage(
         peer=request.peer,
-        receiver_id=await client.resolve_peer(parameters.receiver_user_id),
+        receiver_id=(
+            await client.resolve_peer(parameters.receiver_user_id)
+            if parameters.receiver_user_id is not None
+            else raw.types.InputUserEmpty()
+        ),
         query_id=(
             int(parameters.callback_query_id)
             if parameters.callback_query_id is not None

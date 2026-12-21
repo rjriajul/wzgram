@@ -22,6 +22,7 @@ import pyrogram
 from pyrogram import raw
 from pyrogram import types
 from pyrogram import utils
+from pyrogram.methods.messages.inline_session import invoke_inline
 
 
 class SetGameScore:
@@ -83,16 +84,19 @@ class SetGameScore:
                 await app.set_game_score(user_id, 25, force=True)
         """
         if inline_message_id is not None:
-            r = await self.invoke(
+            unpacked = utils.unpack_inline_message_id(inline_message_id)
+
+            r = await invoke_inline(
+                self, unpacked.dc_id,
                 raw.functions.messages.SetInlineGameScore(
-                    id=utils.unpack_inline_message_id(inline_message_id),
+                    id=unpacked,
                     user_id=await self.resolve_peer(user_id),
                     score=score,
                     force=force if force is not None else None,
                     edit_message=not disable_edit_message or None
                 )
             )
-        else:
+        elif chat_id is not None and message_id is not None:
             r = await self.invoke(
                 raw.functions.messages.SetGameScore(
                     peer=await self.resolve_peer(chat_id),
@@ -103,6 +107,8 @@ class SetGameScore:
                     edit_message=not disable_edit_message or None
                 )
             )
+        else:
+            raise ValueError("chat_id and message_id, or inline_message_id, are required")
 
         if isinstance(r, bool):
             return r

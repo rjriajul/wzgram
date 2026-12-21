@@ -29,7 +29,7 @@ class EphemeralMessageParameters(Object):
     chat's history — rather than as a normal one.
 
     Parameters:
-        receiver_user_id (``int`` | ``str``):
+        receiver_user_id (``int`` | ``str``, *optional*):
             Unique identifier (int) or username (str) of the user who will receive the
             message. There is no guarantee they will, especially if they are offline.
 
@@ -45,7 +45,7 @@ class EphemeralMessageParameters(Object):
 
     def __init__(
         self,
-        receiver_user_id: Union[int, str],
+        receiver_user_id: Optional[Union[int, str]] = None,
         callback_query_id: Optional[str] = None,
         replace_callback_query_message: Optional[bool] = None,
     ):

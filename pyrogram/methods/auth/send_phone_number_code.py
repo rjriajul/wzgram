@@ -165,7 +165,8 @@ class SendPhoneNumberCode:
 
             if token is not None or app_sandbox is not None:
                 firebase_settings = types.FirebaseAuthenticationSettingsIos(
-                    device_token=token, is_app_sandbox=app_sandbox
+                    device_token=token or "",
+                    is_app_sandbox=bool(app_sandbox)
                 )
 
             settings = types.PhoneNumberAuthenticationSettings(
